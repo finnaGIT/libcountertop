@@ -23,11 +23,12 @@ type Session interface {
 }
 
 type Found struct {
-	ID     string
-	Taken  string
-	Place  string
-	People []string
-	Year   int
+	ID      string
+	Taken   string
+	Place   string
+	Caption string
+	People  []string
+	Year    int
 }
 
 type faceFinder interface {

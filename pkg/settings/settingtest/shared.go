@@ -45,6 +45,8 @@ var Shared = Coverage{
 		"Idle.PhotoFit":             "idle.photo_fit",
 		"Photos.Google.Enabled":     "photos.google.enabled",
 		"Photos.AppEvery":           "photos.app.every",
+		"Photos.AppDetails":         "photos.app.details",
+		"Idle.PhotoDetails":         "idle.photo_details",
 		"Photos.Immich.Enabled":     "photos.immich.enabled",
 		"Photos.Immich.Server":      "photos.immich.server",
 		"Photos.Immich.Key":         "photos.immich.key",

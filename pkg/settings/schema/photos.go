@@ -6,11 +6,12 @@ import (
 )
 
 type Photos struct {
-	AppEvery  Delay           `json:"app_every"`
-	AppFit    PhotoFit        `json:"app_fit"`
-	AppChange PhotoTransition `json:"app_transition"`
-	Immich    Immich          `json:"immich"`
-	Google    Google          `json:"google"`
+	AppEvery   Delay           `json:"app_every"`
+	AppFit     PhotoFit        `json:"app_fit"`
+	AppChange  PhotoTransition `json:"app_transition"`
+	AppDetails bool            `json:"app_details"`
+	Immich     Immich          `json:"immich"`
+	Google     Google          `json:"google"`
 }
 
 const (

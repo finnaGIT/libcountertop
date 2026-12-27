@@ -71,6 +71,8 @@ type Exif struct {
 	City    string `json:"city"`
 	State   string `json:"state"`
 	Country string `json:"country"`
+
+	Description string `json:"description"`
 }
 
 type Asset struct {

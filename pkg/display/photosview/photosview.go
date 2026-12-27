@@ -29,6 +29,7 @@ type Options struct {
 	Shell    *shell.Shell
 	Photos   photoframe.Source
 	Settings storage.Section[schema.Photos]
+	Palette  func() theme.Theme
 	Page     func() shell.View
 	GPU      *gpu.Renderer
 	Display  photoframe.Display
@@ -94,10 +95,8 @@ func (v *View) run() {
 		if !v.o.Shell.Visible(v.app) {
 			return
 		}
-		if every := v.o.Settings.Read().AppEvery.After(); every > 0 {
-			if now := time.Now(); v.frame.Due(now, every) {
-				v.frame.Next(now)
-			}
+		if now := time.Now(); v.frame.Due(now, v.o.Settings.Read().AppEvery.After()) {
+			v.frame.Next(now)
 		}
 		v.run()
 	})
@@ -125,6 +124,11 @@ func (v *View) build(w *gogui.Window) gogui.View {
 			VAlign:  gogui.VAlignMiddle,
 			Content: []gogui.View{gogui.Label(say.T("photos.status.empty"), widgets.Secondary())},
 		})))
+	}
+	if cfg.AppDetails {
+		if line, ok := v.frame.Details(w, whole, v.o.Palette().On(true), cfg.AppChange); ok {
+			content = append(content, line)
+		}
 	}
 	content = append(content, photoframe.Taps(whole, func(forward bool) {
 		if forward {

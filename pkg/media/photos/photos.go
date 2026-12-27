@@ -51,14 +51,15 @@ type State struct {
 }
 
 type Picture struct {
-	ID     string
-	Source string
-	Data   []byte
-	Taken  time.Time
-	Place  string
-	People []string
-	Year   int
-	Faces  []Box
+	ID      string
+	Source  string
+	Data    []byte
+	Taken   time.Time
+	Place   string
+	Caption string
+	People  []string
+	Year    int
+	Faces   []Box
 }
 
 type Options struct {
@@ -73,14 +74,15 @@ type Options struct {
 }
 
 type entry struct {
-	Source string   `json:"source"`
-	ID     string   `json:"id"`
-	Taken  string   `json:"taken,omitempty"`
-	Place  string   `json:"place,omitempty"`
-	People []string `json:"people,omitempty"`
-	Year   int      `json:"year,omitempty"`
-	Faces  []Box    `json:"faces,omitempty"`
-	Size   int64    `json:"size,omitempty"`
+	Source  string   `json:"source"`
+	ID      string   `json:"id"`
+	Taken   string   `json:"taken,omitempty"`
+	Place   string   `json:"place,omitempty"`
+	Caption string   `json:"caption,omitempty"`
+	People  []string `json:"people,omitempty"`
+	Year    int      `json:"year,omitempty"`
+	Faces   []Box    `json:"faces,omitempty"`
+	Size    int64    `json:"size,omitempty"`
 }
 
 type feed struct {
@@ -192,6 +194,12 @@ func (l *Library) State(key string) State {
 	return State{}
 }
 
+func (l *Library) Empty() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return len(l.ready) == 0
+}
+
 func (l *Library) Next() (Picture, bool) {
 	l.mu.Lock()
 	if len(l.ready) == 0 {
@@ -211,14 +219,15 @@ func (l *Library) Next() (Picture, bool) {
 	}
 	taken, _ := time.Parse(time.RFC3339, e.Taken)
 	return Picture{
-		ID:     e.ID,
-		Source: e.Source,
-		Data:   data,
-		Taken:  taken,
-		Place:  e.Place,
-		People: e.People,
-		Year:   e.Year,
-		Faces:  e.Faces,
+		ID:      e.ID,
+		Source:  e.Source,
+		Data:    data,
+		Taken:   taken,
+		Place:   e.Place,
+		Caption: e.Caption,
+		People:  e.People,
+		Year:    e.Year,
+		Faces:   e.Faces,
 	}, true
 }
 
@@ -308,12 +317,13 @@ func (l *Library) draw(ctx context.Context, f *feed, cfg schema.Photos) {
 		var out []entry
 		for _, x := range in {
 			e := entry{
-				Source: f.p.Key(),
-				ID:     x.ID,
-				Taken:  x.Taken,
-				Place:  x.Place,
-				People: x.People,
-				Year:   x.Year,
+				Source:  f.p.Key(),
+				ID:      x.ID,
+				Taken:   x.Taken,
+				Place:   x.Place,
+				Caption: x.Caption,
+				People:  x.People,
+				Year:    x.Year,
 			}
 			key := e.Source + "/" + e.ID
 			if seen[key] {

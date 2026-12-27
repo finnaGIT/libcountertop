@@ -1724,6 +1724,7 @@ idle:
     _: Starten na
     title: Starten na
   entity:
+    photo_details: Schermbeveiliging fotodetails
     photo_every: Schermbeveiliging volgende foto elke
     photo_fit: Schermbeveiliging fotopassing
     photo_transition: Schermbeveiliging fotoovergang
@@ -1769,6 +1770,9 @@ idle:
       lux:
         _: Nachtmodus onder
         help: Omgevingslicht, 0 tot 100 lux, waaronder de kamer als donker geldt
+    photo_details:
+      _: Fotodetails
+      help: Toont beschrijving, plaats, maand en jaar van elke foto op de schermbeveiliging, voor zover bekend
     photo_every:
       _: Volgende foto elke
       help: 'Hoe vaak de schermbeveiliging de volgende foto toont: 10 seconden tot 5 minuten'
@@ -2240,6 +2244,7 @@ photos:
   app: Foto's
   entity:
     app:
+      details: Foto's-app fotodetails
       every: Foto's-app volgende foto elke
       fit: Foto's-app passing
       transition: Foto's-app overgang
@@ -2281,6 +2286,9 @@ photos:
     preview: Voorbeeld
   setting:
     app:
+      details:
+        _: Foto's-app fotodetails
+        help: Toont beschrijving, plaats, maand en jaar van elke foto in de Foto's-app, voor zover bekend
       every:
         _: Foto's-app volgende foto elke
         help: Hoe vaak de Foto's-app naar de volgende foto gaat; Nooit blijft bij één foto

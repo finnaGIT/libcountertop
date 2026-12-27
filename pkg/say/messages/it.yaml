@@ -1724,6 +1724,7 @@ idle:
     _: Avvia dopo
     title: Avvia dopo
   entity:
+    photo_details: Salvaschermo dettagli foto
     photo_every: Salvaschermo foto successiva ogni
     photo_fit: Salvaschermo adattamento foto
     photo_transition: Salvaschermo transizione foto
@@ -1769,6 +1770,9 @@ idle:
       lux:
         _: Modalità notte sotto
         help: Luce ambiente, da 0 a 100 lux, sotto cui la stanza è considerata buia
+    photo_details:
+      _: Dettagli foto
+      help: Mostra descrizione, luogo, mese e anno di ogni foto del salvaschermo, quando sono noti
     photo_every:
       _: Foto successiva ogni
       help: 'Ogni quanto il salvaschermo mostra la foto successiva: da 10 secondi a 5 minuti'
@@ -2240,6 +2244,7 @@ photos:
   app: Foto
   entity:
     app:
+      details: Dettagli foto app Foto
       every: App Foto, foto successiva ogni
       fit: Adattamento app Foto
       transition: Transizione app Foto
@@ -2281,6 +2286,9 @@ photos:
     preview: Anteprima
   setting:
     app:
+      details:
+        _: Dettagli foto app Foto
+        help: Mostra descrizione, luogo, mese e anno di ogni foto nell'app Foto, quando sono noti
       every:
         _: App Foto, foto successiva ogni
         help: Ogni quanto l'app Foto passa alla foto successiva; Mai resta su una

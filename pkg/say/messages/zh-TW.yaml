@@ -1730,6 +1730,7 @@ idle:
     _: 延後啟動
     title: 延後啟動
   entity:
+    photo_details: 螢幕保護程式照片資訊
     photo_every: 螢幕保護程式換下一張照片間隔
     photo_fit: 螢幕保護程式照片顯示方式
     photo_transition: 螢幕保護程式照片轉場效果
@@ -1775,6 +1776,9 @@ idle:
       lux:
         _: 夜間模式低於
         help: 環境光亮度（0 到 100 lux），低於此值視為房間昏暗
+    photo_details:
+      _: 照片資訊
+      help: 顯示螢幕保護程式每張照片已知的說明、地點與年月
     photo_every:
       _: 換下一張照片間隔
       help: 螢幕保護程式換下一張照片的頻率：10 秒至 5 分鐘
@@ -2246,6 +2250,7 @@ photos:
   app: 相片
   entity:
     app:
+      details: 相片應用程式相片資訊
       every: 相片應用程式切換下一張相片間隔
       fit: 相片應用程式縮放方式
       transition: 相片應用程式轉場效果
@@ -2287,6 +2292,9 @@ photos:
     preview: 預覽
   setting:
     app:
+      details:
+        _: 相片應用程式相片資訊
+        help: 在相片應用程式中顯示每張相片已知的說明、地點與年月
       every:
         _: 相片應用程式切換下一張相片間隔
         help: 相片應用程式多久切換到下一張相片；選「永不」會維持同一張

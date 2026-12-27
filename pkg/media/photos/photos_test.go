@@ -323,6 +323,25 @@ func TestAnUnknownAlbumToSkipShowsNothing(t *testing.T) {
 	}
 }
 
+func TestAPhotoKeepsTheMonthItWasTakenIn(t *testing.T) {
+	evening := immich.Asset{
+		ID:    "a",
+		Local: "2019-12-31T21:00:00.000Z",
+		Exif:  &immich.Exif{Taken: "2020-01-01T02:00:00.000Z"},
+	}
+	if got := describe(evening, 0).Taken; got != evening.Local {
+		t.Errorf("taken %s, want the local time %s", got, evening.Local)
+	}
+	evening.Exif.Description = " New Year's\n\n Eve  at home "
+	if got := describe(evening, 0).Caption; got != "New Year's Eve at home" {
+		t.Errorf("caption %q, want it on one line", got)
+	}
+	evening.Local = ""
+	if got := describe(evening, 0).Taken; got != evening.Exif.Taken {
+		t.Errorf("with no local time, taken %s", got)
+	}
+}
+
 func TestEveryAlbumOfASkippedNameIsSkipped(t *testing.T) {
 	all := []immich.Album{{ID: "1", Name: "Trip"}, {ID: "2", Name: "Home"}, {ID: "3", Name: "trip"}}
 	got, err := everyAlbum([]string{"Trip", "2"}, all)

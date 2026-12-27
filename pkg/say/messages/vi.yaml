@@ -1724,6 +1724,7 @@ idle:
     _: Bắt đầu sau
     title: Bắt đầu sau
   entity:
+    photo_details: Chi tiết ảnh màn hình chờ
     photo_every: Màn hình chờ đổi ảnh mỗi
     photo_fit: Cách vừa ảnh màn hình chờ
     photo_transition: Hiệu ứng chuyển ảnh màn hình chờ
@@ -1769,6 +1770,9 @@ idle:
       lux:
         _: Chế độ ban đêm dưới
         help: Mức ánh sáng môi trường, từ 0 đến 100 lux, dưới mức đó phòng được coi là tối
+    photo_details:
+      _: Chi tiết ảnh
+      help: Hiển thị mô tả, địa điểm, tháng và năm của mỗi ảnh trên màn hình chờ, nếu có
     photo_every:
       _: Ảnh tiếp theo mỗi
       help: 'Tần suất trình bảo vệ màn hình chuyển ảnh: từ 10 giây đến 5 phút'
@@ -2240,6 +2244,7 @@ photos:
   app: Ảnh
   entity:
     app:
+      details: Chi tiết ảnh ứng dụng Ảnh
       every: Ứng dụng Ảnh đổi ảnh mỗi
       fit: Cách vừa ảnh ứng dụng Ảnh
       transition: Hiệu ứng chuyển ứng dụng Ảnh
@@ -2281,6 +2286,9 @@ photos:
     preview: Xem trước
   setting:
     app:
+      details:
+        _: Chi tiết ảnh ứng dụng Ảnh
+        help: Hiển thị mô tả, địa điểm, tháng và năm của mỗi ảnh trong ứng dụng Ảnh, nếu có
       every:
         _: Ứng dụng Ảnh đổi ảnh mỗi
         help: Tần suất ứng dụng Ảnh chuyển sang ảnh tiếp theo; Không bao giờ thì giữ một ảnh

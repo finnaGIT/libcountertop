@@ -1724,6 +1724,7 @@ idle:
     _: Starten nach
     title: Starten nach
   entity:
+    photo_details: Bildschirmschoner Fotodetails
     photo_every: Bildschirmschoner nächstes Foto alle
     photo_fit: Bildschirmschoner Fotoanpassung
     photo_transition: Bildschirmschoner Fotoübergang
@@ -1769,6 +1770,9 @@ idle:
       lux:
         _: Nachtmodus unter
         help: Umgebungshelligkeit, 0 bis 100 Lux, unter der der Raum als dunkel gilt
+    photo_details:
+      _: Fotodetails
+      help: Zeigt zu jedem Foto im Bildschirmschoner Beschreibung, Ort, Monat und Jahr, soweit bekannt
     photo_every:
       _: Nächstes Foto alle
       help: 'Wie oft der Bildschirmschoner das nächste Foto zeigt: 10 Sekunden bis 5 Minuten'
@@ -2240,6 +2244,7 @@ photos:
   app: Fotos
   entity:
     app:
+      details: Fotos-App Fotodetails
       every: Fotos-App nächstes Foto alle
       fit: Fotos-App Anpassung
       transition: Fotos-App Übergang
@@ -2281,6 +2286,9 @@ photos:
     preview: Vorschau
   setting:
     app:
+      details:
+        _: Fotos-App Fotodetails
+        help: Zeigt zu jedem Foto in der Fotos-App Beschreibung, Ort, Monat und Jahr, soweit bekannt
       every:
         _: Fotos-App nächstes Foto alle
         help: Wie oft die Fotos-App zum nächsten Foto wechselt; Nie bleibt bei einem

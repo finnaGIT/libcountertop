@@ -29,6 +29,7 @@ type IdleSlots interface {
 	SetPhotoEvery(config.Delay)
 	SetPhotoFit(config.PhotoFit)
 	SetPhotoChange(config.PhotoTransition)
+	SetPhotoDetails(bool)
 }
 type IdleClock interface {
 	SetAfter(config.Delay)
@@ -244,6 +245,12 @@ func (p *IdlePages) Page() *shell.Page {
 					i.SetPhotoChange,
 					nil,
 				)))
+				rows = append(rows, menu.Row{
+					Label: say.T("idle.setting.photo_details"),
+					Kind:  menu.Toggle,
+					On:    c.PhotoDetails,
+				})
+				taps = append(taps, func(int) { i.SetPhotoDetails(!c.PhotoDetails) })
 			}
 			w := p.options.Preferences.IdleState().Weather
 			rows = append(rows,

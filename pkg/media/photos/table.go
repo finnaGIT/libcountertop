@@ -49,6 +49,10 @@ func NewTable() *Table {
 			func(c *schema.Photos) *schema.PhotoTransition { return &c.AppChange },
 		),
 		setting.Flag(
+			Setting{Name: "app.details", Group: Group, Icon: "mdi:image-text"},
+			func(c *schema.Photos) *bool { return &c.AppDetails },
+		),
+		setting.Flag(
 			Setting{Name: "immich.enabled", Group: ImmichGroup, Icon: "mdi:image-multiple"},
 			func(c *schema.Photos) *bool { return &c.Immich.Enabled },
 		),

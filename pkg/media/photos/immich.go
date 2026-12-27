@@ -282,10 +282,11 @@ func match[T any](wants []string, all []T, of func(T) (string, []string)) ([]str
 func describe(a immich.Asset, year int) Found {
 	f := Found{ID: a.ID, Year: year, Taken: a.Local}
 	if a.Exif != nil {
-		if a.Exif.Taken != "" {
+		if f.Taken == "" {
 			f.Taken = a.Exif.Taken
 		}
 		f.Place = place(a.Exif)
+		f.Caption = strings.Join(strings.Fields(a.Exif.Description), " ")
 	}
 	for _, p := range a.People {
 		if p.Name != "" && !p.Hidden {

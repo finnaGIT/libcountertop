@@ -1730,6 +1730,7 @@ idle:
     _: Start after
     title: Start after
   entity:
+    photo_details: Screen saver photo details
     photo_every: Screen saver next photo every
     photo_fit: Screen saver photo fit
     photo_transition: Screen saver photo transition
@@ -1775,6 +1776,9 @@ idle:
       lux:
         _: Night mode below
         help: Ambient light level, 0 to 100 lux, below which the room counts as dark
+    photo_details:
+      _: Photo details
+      help: Shows what is known of each screen saver photo, from its description, place, month and year
     photo_every:
       _: Next photo every
       help: 'How often the screen saver shows the next photo: 10 seconds to 5 minutes'
@@ -2246,6 +2250,7 @@ photos:
   app: Photos
   entity:
     app:
+      details: Photos app photo details
       every: Photos app next photo every
       fit: Photos app fit
       transition: Photos app transition
@@ -2287,6 +2292,9 @@ photos:
     preview: Preview
   setting:
     app:
+      details:
+        _: Photos app photo details
+        help: Shows what is known of each photo in the Photos app, from its description, place, month and year
       every:
         _: Photos app next photo every
         help: How often the Photos app moves to the next photo; Never stays on one
