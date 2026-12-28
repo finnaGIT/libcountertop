@@ -57,6 +57,7 @@ const (
 var (
 	ErrBusy    = errors.New("already in a call")
 	ErrForeign = errors.New("not in this home")
+	ErrBlocked = errors.New("not taking calls from this device")
 	ErrNoRoute = discovery.ErrNoRoute
 )
 
@@ -80,7 +81,7 @@ type session struct {
 	Call
 	line    line
 	offer   string
-	link    *rtc.Link
+	link    Link
 	remote  Size
 	own     Size
 	pic     Picture
@@ -127,7 +128,7 @@ type Stats struct {
 func (c *Calls) Stats() (Stats, bool) {
 	c.mu.Lock()
 	s := c.now
-	var link *rtc.Link
+	var link Link
 	var pic Picture
 	if s != nil {
 		link, pic = s.link, s.pic
@@ -164,10 +165,18 @@ func (c *Calls) Start(p discovery.Peer, video bool) error {
 		c.inform(p.Name, say.T("peer.foreign"))
 		return ErrForeign
 	}
-	addr, err := p.URL()
+	if p.Blocked != "" {
+		c.inform(p.Name, say.T(p.Blocked))
+		return ErrBlocked
+	}
+	id := newID()
+	to, err := c.lineTo(p, id)
 	if err != nil {
 		c.notice(p.Name, ReasonUnreachable)
 		return err
+	}
+	if _, far := to.(farLine); far {
+		video = video && p.Video()
 	}
 	c.mu.Lock()
 	if c.now != nil {
@@ -176,8 +185,8 @@ func (c *Calls) Start(p discovery.Peer, video bool) error {
 		return ErrBusy
 	}
 	s := c.open(
-		Call{ID: newID(), Peer: p, State: Calling, Since: time.Now(), Video: video},
-		peerLine{c: c, base: addr},
+		Call{ID: id, Peer: p, State: Calling, Since: time.Now(), Video: video},
+		to,
 	)
 	c.mu.Unlock()
 	slog.Info("calling", "to", p.Name, "call", s.ID, "video", video)
@@ -187,6 +196,10 @@ func (c *Calls) Start(p discovery.Peer, video bool) error {
 }
 
 func (c *Calls) dial(s *session) {
+	if l, ok := s.line.(farLine); ok {
+		c.dialFar(s, l.far)
+		return
+	}
 	m, own := c.media(s)
 	link, err := rtc.New(m, c.linked(s))
 	if err != nil {
@@ -235,8 +248,17 @@ func (c *Calls) dial(s *session) {
 		c.fail(s, "offer", fmt.Errorf("status %d", status))
 		return
 	}
+	c.await(s)
+}
+
+func (c *Calls) await(s *session) {
 	ringing, quiet := context.WithCancel(s.ctx)
+	defer quiet()
 	c.mu.Lock()
+	if s.State != Calling {
+		c.mu.Unlock()
+		return
+	}
 	s.quiet = quiet
 	c.mu.Unlock()
 	back := c.tone(c.options.Settings.Read().Ringback, schema.ChimeRingback)
@@ -263,6 +285,10 @@ func (c *Calls) Answer() {
 }
 
 func (c *Calls) answer(s *session) {
+	if l, ok := s.line.(farLine); ok {
+		c.answerFar(s, l.far)
+		return
+	}
 	m, own := c.media(s)
 	link, err := rtc.New(m, c.linked(s), s.line.stun(s.ctx)...)
 	if err != nil {
@@ -379,8 +405,13 @@ func (c *Calls) media(s *session) (rtc.Media, Size) {
 	if !video {
 		return m, Size{}
 	}
+	var most Size
+	if _, far := s.line.(farLine); far {
+		most = farPicture
+	}
 	screen, cam := c.options.Video.Start(Feed{
 		Stream: c.options.Settings.Read().Stream,
+		Most:   most,
 		Shown:  shown,
 		Key:    func() { c.requestKey(s) },
 		Sized:  func(sz Size) { c.ownSized(s, sz) },
@@ -604,7 +635,15 @@ func (c *Calls) requestEnd(
 	safe.Go("call completion", func() { c.end(s, r) })
 }
 
-func (c *Calls) Run(ctx context.Context) error { <-ctx.Done(); c.Close(); return nil }
+func (c *Calls) Run(ctx context.Context) error {
+	defer c.Close()
+	if c.options.Exchange != nil {
+		return c.options.Exchange.Run(ctx, c)
+	}
+	<-ctx.Done()
+	return nil
+}
+
 func (c *Calls) Close() {
 	c.stop()
 	c.mu.Lock()

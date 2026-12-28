@@ -68,6 +68,7 @@ actions:
   call:
     _: Gọi thiết bị
     busy: Đang trong cuộc gọi
+    blocked: 'Không thể gọi {{.Peer}}: {{.Why}}'
     foreign: '{{.Peer}} không thuộc nhà này'
     sentence:
       call: (gọi|gọi điện) cho {peer}
@@ -526,6 +527,18 @@ call:
     _: Cuộc gọi đến
     allow: Cuộc gọi đến
     video: Cuộc gọi video đến
+  kiosk:
+    _: Kiosk Satellite
+    empty: Không tìm thấy kiosk nào
+    hint: Gọi với các thiết bị Kiosk Satellite
+    short_key: Nhập ít nhất 16 ký tự
+    status:
+      checking: Đang kiểm tra…
+      different_key: Khóa khác
+      do_not_disturb: Không làm phiền
+      'off': Liên lạc nội bộ tắt
+      ready: Sẵn sàng
+      unreachable: Không trả lời
   model: Kiểu máy
   mute: Tắt tiếng
   'no': Không
@@ -559,6 +572,12 @@ call:
     incoming:
       _: Cuộc gọi đến
       help: Nhận cuộc gọi đến; tắt thì từ chối mọi cuộc gọi
+    kiosk_key:
+      _: Khóa liên lạc nội bộ
+      help: Phải trùng với khóa trong Settings > Intercom trên các thiết bị Kiosk Satellite
+    kiosks:
+      _: Cuộc gọi Kiosk Satellite
+      help: Thông báo thiết bị này cho các thiết bị Kiosk Satellite trong mạng và gọi các thiết bị có cùng khóa liên lạc nội bộ
     pause_wake:
       _: Tạm dừng từ đánh thức khi gọi
       help: Tạm dừng nhận diện từ đánh thức trong khi đang gọi

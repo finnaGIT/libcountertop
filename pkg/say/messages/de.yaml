@@ -68,6 +68,7 @@ actions:
   call:
     _: Ein Gerät anrufen
     busy: Bereits in einem Anruf
+    blocked: 'Ich kann {{.Peer}} nicht anrufen: {{.Why}}'
     foreign: '{{.Peer}} gehört nicht zu diesem Zuhause'
     sentence:
       call: (ruf|rufe) {peer} an
@@ -526,6 +527,18 @@ call:
     _: Eingehender Anruf
     allow: Eingehende Anrufe
     video: Eingehender Videoanruf
+  kiosk:
+    _: Kiosk Satellite
+    empty: Keine Kioske gefunden
+    hint: Anrufe mit Kiosk-Satellite-Geräten
+    short_key: Mindestens 16 Zeichen eingeben
+    status:
+      checking: Wird geprüft…
+      different_key: Anderer Schlüssel
+      do_not_disturb: Nicht stören
+      'off': Sprechanlage aus
+      ready: Bereit
+      unreachable: Antwortet nicht
   model: Modell
   mute: Stumm
   'no': Nein
@@ -559,6 +572,12 @@ call:
     incoming:
       _: Eingehende Anrufe
       help: Nimmt eingehende Anrufe entgegen; aus lehnt jeden Anruf ab
+    kiosk_key:
+      _: Intercom-Schlüssel
+      help: Muss mit dem Schlüssel unter Settings > Intercom auf den Kiosk-Satellite-Geräten übereinstimmen
+    kiosks:
+      _: Kiosk-Satellite-Anrufe
+      help: Meldet dieses Gerät bei Kiosk-Satellite-Geräten im Netzwerk an und ruft die mit demselben Intercom-Schlüssel an
     pause_wake:
       _: Aktivierungswort während Anrufen pausieren
       help: Stoppt die Erkennung des Aktivierungsworts während eines Anrufs

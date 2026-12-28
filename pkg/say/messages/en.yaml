@@ -68,6 +68,7 @@ actions:
   call:
     _: Call a device
     busy: Already in a call
+    blocked: 'I can''t call {{.Peer}}: {{.Why}}'
     foreign: '{{.Peer}} isn''t in this home'
     sentence:
       call: (call|ring|intercom) [the] {peer}
@@ -528,6 +529,18 @@ call:
     _: Incoming call
     allow: Incoming calls
     video: Incoming video call
+  kiosk:
+    _: Kiosk Satellite
+    empty: No kiosks found
+    hint: Calls with Kiosk Satellite devices
+    short_key: Enter at least 16 characters
+    status:
+      checking: Checking…
+      different_key: Different key
+      do_not_disturb: Do not disturb
+      'off': Intercom off
+      ready: Ready
+      unreachable: Not answering
   model: Model
   mute: Mute
   'no': 'No'
@@ -561,6 +574,12 @@ call:
     incoming:
       _: Incoming calls
       help: Accepts incoming calls; off refuses every call
+    kiosk_key:
+      _: Intercom key
+      help: Must match the key in Settings > Intercom on the Kiosk Satellite devices
+    kiosks:
+      _: Kiosk Satellite calls
+      help: Announces this device to Kiosk Satellite devices on the network and calls those with the same intercom key
     pause_wake:
       _: Pause wake word during calls
       help: Stops wake word detection while a call is in progress

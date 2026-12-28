@@ -68,6 +68,7 @@ actions:
   call:
     _: Chiama un dispositivo
     busy: Già in chiamata
+    blocked: 'Non posso chiamare {{.Peer}}: {{.Why}}'
     foreign: '{{.Peer}} non è in questa casa'
     sentence:
       call: (chiama|citofona) {peer}
@@ -526,6 +527,18 @@ call:
     _: Chiamata in arrivo
     allow: Chiamate in arrivo
     video: Videochiamata in arrivo
+  kiosk:
+    _: Kiosk Satellite
+    empty: Nessun kiosk trovato
+    hint: Chiamate con i dispositivi Kiosk Satellite
+    short_key: Inserisci almeno 16 caratteri
+    status:
+      checking: Verifica in corso…
+      different_key: Chiave diversa
+      do_not_disturb: Non disturbare
+      'off': Interfono spento
+      ready: Pronto
+      unreachable: Non risponde
   model: Modello
   mute: Disattiva audio
   'no': 'No'
@@ -559,6 +572,12 @@ call:
     incoming:
       _: Chiamate in arrivo
       help: Accetta le chiamate in arrivo; spento le rifiuta tutte
+    kiosk_key:
+      _: Chiave interfono
+      help: Deve corrispondere alla chiave in Settings > Intercom sui dispositivi Kiosk Satellite
+    kiosks:
+      _: Chiamate Kiosk Satellite
+      help: Annuncia questo dispositivo ai dispositivi Kiosk Satellite in rete e chiama quelli con la stessa chiave interfono
     pause_wake:
       _: Sospendi attivazione durante le chiamate
       help: Sospende il rilevamento della parola di attivazione durante una chiamata

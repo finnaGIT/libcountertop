@@ -197,6 +197,8 @@ var Shared = Coverage{
 		"Call.AnswerPeers":          "call.answer_peers",
 		"Call.AnswerUsers":          "call.answer_users",
 		"Call.AnswerAPI":            "call.answer_api",
+		"Call.Kiosks":               "call.kiosks",
+		"Call.KioskKey":             "call.kiosk_key",
 		"Call.Ring":                 "call.ring",
 		"Call.VideoRing":            "call.video_ring",
 		"Call.Ringback":             "call.ringback",

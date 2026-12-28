@@ -68,6 +68,7 @@ actions:
   call:
     _: Een apparaat bellen
     busy: Al in gesprek
+    blocked: 'Ik kan {{.Peer}} niet bellen: {{.Why}}'
     foreign: '{{.Peer}} hoort niet bij dit huis'
     sentence:
       call: (bel|intercom) {peer}
@@ -526,6 +527,18 @@ call:
     _: Inkomende oproep
     allow: Inkomende oproepen
     video: Inkomend videogesprek
+  kiosk:
+    _: Kiosk Satellite
+    empty: Geen kiosken gevonden
+    hint: Gesprekken met Kiosk Satellite-apparaten
+    short_key: Voer minstens 16 tekens in
+    status:
+      checking: Controleren…
+      different_key: Andere sleutel
+      do_not_disturb: Niet storen
+      'off': Intercom uit
+      ready: Gereed
+      unreachable: Antwoordt niet
   model: Model
   mute: Dempen
   'no': Nee
@@ -559,6 +572,12 @@ call:
     incoming:
       _: Inkomende oproepen
       help: Accepteert inkomende oproepen; uit weigert elke oproep
+    kiosk_key:
+      _: Intercomsleutel
+      help: Moet overeenkomen met de sleutel in Settings > Intercom op de Kiosk Satellite-apparaten
+    kiosks:
+      _: Kiosk Satellite-gesprekken
+      help: Meldt dit apparaat bij Kiosk Satellite-apparaten op het netwerk en belt die met dezelfde intercomsleutel
     pause_wake:
       _: Activeringswoord pauzeren tijdens gesprekken
       help: Stopt de detectie van het activeringswoord tijdens een gesprek

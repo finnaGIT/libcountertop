@@ -22,6 +22,7 @@ type Settings interface {
 
 type Peers interface {
 	Self() peer.Peer
+	Peers() []peer.Peer
 	Find(string) (peer.Peer, bool)
 	Touch(string)
 }
@@ -54,9 +55,11 @@ type Video interface {
 
 type Feed struct {
 	Stream schema.CallStream
-	Shown  Shown
-	Key    func()
-	Sized  func(Size)
+	// Most is the largest picture to send when a smaller stream exists; zero is any.
+	Most  Size
+	Shown Shown
+	Key   func()
+	Sized func(Size)
 }
 
 type Shown struct {
@@ -108,4 +111,5 @@ type Dependencies struct {
 	Video    Video
 	Messages Messages
 	Home     Home
+	Exchange Exchange
 }

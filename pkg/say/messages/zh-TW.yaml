@@ -68,6 +68,7 @@ actions:
   call:
     _: 呼叫裝置
     busy: 已在通話中
+    blocked: '無法呼叫 {{.Peer}}：{{.Why}}'
     foreign: '{{.Peer}} 不在這個家庭中'
     sentence:
       call: (call|ring|intercom) [the] {peer}
@@ -528,6 +529,18 @@ call:
     _: 來電
     allow: 來電
     video: 視訊來電
+  kiosk:
+    _: Kiosk Satellite
+    empty: 找不到 Kiosk
+    hint: 與 Kiosk Satellite 裝置通話
+    short_key: 請輸入至少 16 個字元
+    status:
+      checking: 檢查中…
+      different_key: 金鑰不同
+      do_not_disturb: 勿擾
+      'off': 對講已關閉
+      ready: 就緒
+      unreachable: 沒有回應
   model: 型號
   mute: 靜音
   'no': 否
@@ -561,6 +574,12 @@ call:
     incoming:
       _: 來電
       help: 接受來電；關閉時拒絕所有來電
+    kiosk_key:
+      _: 對講金鑰
+      help: 必須與 Kiosk Satellite 裝置上 Settings > Intercom 中的金鑰相同
+    kiosks:
+      _: Kiosk Satellite 通話
+      help: 向網路上的 Kiosk Satellite 裝置宣告此裝置，並與使用相同對講金鑰的裝置通話
     pause_wake:
       _: 通話時暫停喚醒詞
       help: 通話進行期間停止喚醒詞偵測
