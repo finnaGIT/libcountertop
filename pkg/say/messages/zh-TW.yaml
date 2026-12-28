@@ -432,7 +432,16 @@ boot:
   skip: 略過
   stranded: 與螢幕失去聯繫
 broadcast:
+  all: 廣播給所有裝置
+  away: 無法使用：{{.Names}}
+  connecting: 連線中…
+  done: 完成
   from: 來自 {{.Peer}}
+  heard: 收聽中：{{.Names}}
+  hold: 按住說話
+  muted: 麥克風已靜音
+  nobody: 沒有裝置能聽到
+  talking: 放開即停止
   title: 廣播
 buttons:
   dynamic: 正在播放
@@ -2252,6 +2261,7 @@ peer:
   cap:
     audio: 通話
     broadcast: 廣播
+    live: 即時廣播
     sync: 設定同步
     video: 視訊通話
   checking: 檢查中

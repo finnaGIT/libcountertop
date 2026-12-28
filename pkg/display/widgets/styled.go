@@ -90,6 +90,25 @@ func (kit *Toolkit) WideKey(
 	)
 }
 
+// HoldKey is a wide key that acts as the finger lands on it, for one that is held.
+func (kit *Toolkit) HoldKey(
+	id, label string,
+	st gogui.TextStyle,
+	height float32,
+	state style.State,
+	press func(gogui.EventCtx),
+) gogui.View {
+	cfg := kit.keyed(gogui.ContainerCfg{
+		ID:     id,
+		Height: height,
+		Sizing: gogui.FillFixed,
+		Radius: gogui.RadiusMedium,
+		Color:  gogui.CurrentTheme().Cfg.ColorBackground,
+	}, label, st, state)
+	cfg.OnClick = press
+	return gogui.Row(cfg)
+}
+
 func (kit *Toolkit) Keyed(
 	cfg gogui.ContainerCfg,
 	glyph string,
@@ -97,6 +116,15 @@ func (kit *Toolkit) Keyed(
 	state style.State,
 	do func(gogui.EventCtx),
 ) gogui.View {
+	return kit.Pressable(gogui.Row, kit.keyed(cfg, glyph, st, state), do)
+}
+
+func (kit *Toolkit) keyed(
+	cfg gogui.ContainerCfg,
+	glyph string,
+	st gogui.TextStyle,
+	state style.State,
+) gogui.ContainerCfg {
 	t := gogui.CurrentTheme().Cfg
 	cfg.Padding = gogui.NoPadding
 	cfg.HAlign = gogui.HAlignCenter
@@ -107,7 +135,7 @@ func (kit *Toolkit) Keyed(
 	}
 	kit.controls().Key(&cfg, &st, state)
 	cfg.Content = []gogui.View{gogui.Label(glyph, st)}
-	return kit.Pressable(gogui.Row, cfg, do)
+	return cfg
 }
 
 func (kit *Toolkit) IconKey(

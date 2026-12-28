@@ -1,6 +1,7 @@
 package ksintercom
 
 import (
+	"context"
 	"crypto/tls"
 	"errors"
 	"net"
@@ -174,20 +175,52 @@ func TestOurOwnDevicesAreNotKiosks(t *testing.T) {
 	}
 }
 
-func TestTwoSidesThatAskBackDoNotLoop(t *testing.T) {
-	a, b := start(t, "kitchen", "secret"), start(t, "hall", "secret")
-	a.seen, b.seen = []mdnswatch.Entry{b.entry()}, []mdnswatch.Entry{a.entry()}
-	k, _ := a.x.kiosk("id-hall")
-	if got := a.x.ask(t.Context(), k); got.Status != Ready {
-		t.Errorf("got %s", got.Status)
+func TestAKioskAskingWhileItIsAskedGetsItsOwnSetting(t *testing.T) {
+	ours, kiosk, _, _ := home(t, true)
+	kiosk.slow = make(chan struct{})
+	k, _ := ours.x.kiosk("id-kiosk")
+	ours.x.later(k)
+	wait(t, "the kiosk is being asked", func() bool { return kiosk.probed.Load() == 1 })
+
+	type told struct {
+		id     identity
+		status int
+		err    error
 	}
-	if a.probed.Load() > 1 || b.probed.Load() > 1 {
-		t.Errorf("asked %d and %d times", a.probed.Load(), b.probed.Load())
+	got := make(chan told, 1)
+	us, _ := kiosk.x.kiosk("id-display")
+	go func() {
+		id, status, err := kiosk.x.identify(context.Background(), us)
+		got <- told{id, status, err}
+	}()
+	wait(t, "it asks us", func() bool { return ours.probed.Load() == 1 })
+	close(kiosk.slow)
+	if g := <-got; g.err != nil || g.status != http.StatusOK || !g.id.Endpoint.TLS {
+		t.Errorf("told TLS %v, status %d, %v", g.id.Endpoint.TLS, g.status, g.err)
+	}
+	if n := kiosk.probed.Load(); n != 1 {
+		t.Errorf("the kiosk was asked %d times", n)
+	}
+}
+
+func TestAKioskNotFoundYetIsToldToAskAgain(t *testing.T) {
+	ours, kiosk, _, _ := home(t, true)
+	found := ours.seen
+	ours.seen = nil
+	us, _ := kiosk.x.kiosk("id-display")
+	if _, status, err := kiosk.x.identify(t.Context(), us); err != nil ||
+		status != http.StatusTooManyRequests {
+		t.Errorf("before it is found: status %d, %v", status, err)
+	}
+	ours.seen = found
+	id, status, err := kiosk.x.identify(t.Context(), us)
+	if err != nil || status != http.StatusOK || !id.Endpoint.TLS {
+		t.Errorf("once found: status %d, TLS %v, %v", status, id.Endpoint.TLS, err)
 	}
 }
 
 func TestOnePortTakesPlainAndEncrypted(t *testing.T) {
-	d := start(t, "display", "secret")
+	d, _, _, _ := home(t, false)
 	for _, secure := range []bool{false, true} {
 		resp, err := client.Get(scheme("http", secure) + "://" + d.addr + "/api/intercom/identity")
 		if err != nil {

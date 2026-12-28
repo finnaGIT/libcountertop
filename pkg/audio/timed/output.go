@@ -309,6 +309,16 @@ func (o *Output) heard(from uint64) uint64 {
 	return o.p.FrameAt(time.Now())
 }
 
+func (o *Output) Muted() bool { return o.controls.Volume != nil && o.controls.Volume.Muted() }
+
+// Watch calls back when the volume or the mute changes, wherever that came from.
+func (o *Output) Watch(changed func()) func() {
+	if o.controls.Volume == nil {
+		return func() {}
+	}
+	return o.controls.Volume.Watch(func(int) { changed() })
+}
+
 func (o *Output) Volume() int {
 	if o.controls.Volume != nil {
 		return max(0, min(o.controls.Volume.Level(), 100))

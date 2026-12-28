@@ -78,6 +78,7 @@ type session struct {
 	workerMu sync.Mutex
 	workers  sync.WaitGroup
 	stopped  bool
+	settling sync.Mutex
 	Call
 	line    line
 	offer   string
@@ -373,11 +374,21 @@ func (c *Calls) Camera(on bool) {
 }
 
 func (c *Calls) apply(s *session) {
+	if !c.settle(s) {
+		return
+	}
+	c.show(s)
+}
+
+// settle gives the link the mute and camera choices as they are now, one caller at a time.
+func (c *Calls) settle(s *session) bool {
+	s.settling.Lock()
+	defer s.settling.Unlock()
 	silenced := c.options.Privacy.MicMuted()
 	c.mu.Lock()
 	if c.now != s {
 		c.mu.Unlock()
-		return
+		return false
 	}
 	link := s.link
 	muted, blind := s.Muted || silenced, s.CameraOff
@@ -387,7 +398,7 @@ func (c *Calls) apply(s *session) {
 		link.CameraOff(blind)
 		c.tell(s)
 	}
-	c.show(s)
+	return true
 }
 
 func (c *Calls) media(s *session) (rtc.Media, Size) {

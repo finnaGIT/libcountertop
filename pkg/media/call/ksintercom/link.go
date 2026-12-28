@@ -167,12 +167,12 @@ func (l *link) drained() bool {
 	return ok && q.Queued() == 0
 }
 
+// tell hands on the far side's status; its voice and video sockets report parts of it at the same time.
 func (l *link) tell(change func(*callstatus.Status)) {
 	l.mu.Lock()
+	defer l.mu.Unlock()
 	change(&l.remote)
-	now := l.remote
-	l.mu.Unlock()
-	l.receive("status", now)
+	l.receive("status", l.remote)
 }
 
 func (l *link) receive(kind string, v any) {

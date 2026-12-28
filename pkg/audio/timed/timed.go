@@ -21,7 +21,7 @@ type Sink interface {
 }
 
 type Controls struct {
-	Volume volume.Channel
+	Volume volume.Mutable
 	Media  interface{ Mute(bool) }
 }
 

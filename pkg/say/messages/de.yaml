@@ -432,7 +432,16 @@ boot:
   skip: Überspringen
   stranded: Verbindung zum Bildschirm verloren
 broadcast:
+  all: Durchsage an alle
+  away: 'Nicht verfügbar: {{.Names}}'
+  connecting: Verbinden…
+  done: Fertig
   from: Von {{.Peer}}
+  heard: 'Zu hören auf: {{.Names}}'
+  hold: Zum Sprechen halten
+  muted: Mikrofon ist stumm
+  nobody: Kein Gerät kann das hören
+  talking: Zum Beenden loslassen
   title: Durchsage
 buttons:
   dynamic: Was gerade spielt
@@ -2246,6 +2255,7 @@ peer:
   cap:
     audio: Anrufe
     broadcast: Durchsagen
+    live: Live-Durchsagen
     sync: Einstellungssync
     video: Videoanrufe
   checking: Wird geprüft

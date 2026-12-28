@@ -32,7 +32,7 @@ func (x *exchange) list() []Kiosk {
 		}
 		k.Status, k.Port, k.Secure = Checking, k.admin, k.adminSecure
 		if a, ok := x.answers[k.ID]; ok && a.Addr == k.Addr {
-			k.Name, k.Status, k.asked = a.Name, a.Status, a.asked
+			k.Name, k.Status, k.asked, k.told = a.Name, a.Status, a.asked, a.told
 			k.Port, k.Secure, k.Video = a.Port, a.Secure, a.Video
 		}
 		out = append(out, k)
@@ -49,19 +49,28 @@ func (x *exchange) kiosk(id string) (Kiosk, bool) {
 	return Kiosk{}, false
 }
 
-// ask gets a kiosk's current answer; one being asked already is left as it is.
+// ask gets a kiosk's current answer; one being asked already is waited for.
 func (x *exchange) ask(ctx context.Context, k Kiosk) Kiosk {
 	x.mu.Lock()
-	if x.asking[k.ID] {
+	if answered, busy := x.asking[k.ID]; busy {
 		x.mu.Unlock()
+		select {
+		case <-answered:
+		case <-ctx.Done():
+		}
+		if now, ok := x.kiosk(k.ID); ok {
+			return now
+		}
 		return k
 	}
-	x.asking[k.ID] = true
+	answered := make(chan struct{})
+	x.asking[k.ID] = answered
 	x.mu.Unlock()
 	defer func() {
 		x.mu.Lock()
 		delete(x.asking, k.ID)
 		x.mu.Unlock()
+		close(answered)
 	}()
 
 	id, status, err := x.identify(ctx, k)
@@ -77,6 +86,7 @@ func (x *exchange) ask(ctx context.Context, k Kiosk) Kiosk {
 	case err != nil || status != http.StatusOK:
 		got.Status = Unreachable
 	default:
+		got.told = got.asked
 		got.Status, got.Video = x.standing(id), id.Video && x.calls.Video()
 		if id.Endpoint.Port > 0 {
 			got.Port, got.Secure = id.Endpoint.Port, id.Endpoint.TLS
@@ -101,7 +111,7 @@ func (x *exchange) ask(ctx context.Context, k Kiosk) Kiosk {
 func (x *exchange) glance(kiosks []Kiosk) {
 	for _, k := range kiosks {
 		x.mu.Lock()
-		asking := x.asking[k.ID]
+		_, asking := x.asking[k.ID]
 		x.mu.Unlock()
 		if !asking && time.Since(k.asked) > answerLife {
 			x.later(k)
@@ -133,7 +143,8 @@ func (x *exchange) gone(e mdnswatch.Entry) {
 }
 
 // matching is the encryption setting of the kiosk at host, asked now: a kiosk only calls devices that share its own.
-func (x *exchange) matching(ctx context.Context, host string) bool {
+// It is not known for a kiosk that has yet to be found or to answer.
+func (x *exchange) matching(ctx context.Context, host string) (secure, known bool) {
 	for _, k := range x.list() {
 		if k.Addr != host {
 			continue
@@ -143,9 +154,9 @@ func (x *exchange) matching(ctx context.Context, host string) bool {
 			k = x.ask(ctx, k)
 			cancel()
 		}
-		return k.Secure
+		return k.Secure, !k.told.IsZero()
 	}
-	return false
+	return false, false
 }
 
 func (x *exchange) standing(id identity) Status {

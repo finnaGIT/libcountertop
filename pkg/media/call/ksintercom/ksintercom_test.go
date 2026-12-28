@@ -85,6 +85,7 @@ type device struct {
 	kiosk  bool
 	secure atomic.Bool
 	probed atomic.Int32
+	slow   chan struct{}
 }
 
 func (d *device) serve(w http.ResponseWriter, r *http.Request) {
@@ -96,6 +97,9 @@ func (d *device) serve(w http.ResponseWriter, r *http.Request) {
 	if !d.kiosk {
 		d.x.handler().ServeHTTP(w, r)
 		return
+	}
+	if d.slow != nil {
+		<-d.slow
 	}
 	reply(w, http.StatusOK, identity{
 		ID: d.x.self().ID, Name: d.x.self().Name, Enabled: true, Video: true,
@@ -136,6 +140,7 @@ func serve(
 	})
 	d.x = i.exchange(t.Context(), d.calls, key)
 	d.x.entries = func() []mdnswatch.Entry { return d.seen }
+	d.x.ring, d.x.tail = 2*frameLength, 100*time.Millisecond
 	i.now = d.x
 	config, err := serving()
 	if err != nil {

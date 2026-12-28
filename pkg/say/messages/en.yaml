@@ -432,7 +432,16 @@ boot:
   skip: Skip
   stranded: Lost contact with the screen
 broadcast:
+  all: Broadcast to all
+  away: 'Not available: {{.Names}}'
+  connecting: Connecting…
+  done: Done
   from: From {{.Peer}}
+  heard: 'Heard by: {{.Names}}'
+  hold: Hold to talk
+  muted: Microphone is muted
+  nobody: No device can hear this
+  talking: Release to stop
   title: Broadcast
 buttons:
   dynamic: What's playing
@@ -2252,6 +2261,7 @@ peer:
   cap:
     audio: Calls
     broadcast: Broadcasts
+    live: Live broadcasts
     sync: Settings sync
     video: Video calls
   checking: Checking

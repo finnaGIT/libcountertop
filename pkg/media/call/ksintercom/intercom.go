@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ygelfand/libcountertop/pkg/media/broadcast"
 	"github.com/ygelfand/libcountertop/pkg/media/call"
 	"github.com/ygelfand/libcountertop/pkg/network/mdnswatch"
 	"github.com/ygelfand/libcountertop/pkg/network/peer"
@@ -56,7 +57,7 @@ type Kiosk struct {
 
 	admin       int
 	adminSecure bool
-	asked       time.Time
+	asked, told time.Time
 }
 
 func (k Kiosk) peer() peer.Peer {
@@ -101,6 +102,8 @@ type Intercom struct {
 	stop  context.CancelFunc
 	now   *exchange
 	last  *sync.WaitGroup
+
+	audience broadcast.Audience
 }
 
 func New(o Options) *Intercom { return &Intercom{options: o} }

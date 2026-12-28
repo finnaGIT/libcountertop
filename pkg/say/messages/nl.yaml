@@ -432,7 +432,16 @@ boot:
   skip: Overslaan
   stranded: Contact met het scherm verloren
 broadcast:
+  all: Omroepen naar alle
+  away: 'Niet beschikbaar: {{.Names}}'
+  connecting: Verbinden…
+  done: Klaar
   from: Van {{.Peer}}
+  heard: 'Te horen op: {{.Names}}'
+  hold: Ingedrukt houden om te praten
+  muted: Microfoon is gedempt
+  nobody: Geen apparaat kan dit horen
+  talking: Loslaten om te stoppen
   title: Omroepbericht
 buttons:
   dynamic: Wat er speelt
@@ -2246,6 +2255,7 @@ peer:
   cap:
     audio: Gesprekken
     broadcast: Omroepberichten
+    live: Live omroepen
     sync: Instellingen synchroniseren
     video: Videogesprekken
   checking: Controleren

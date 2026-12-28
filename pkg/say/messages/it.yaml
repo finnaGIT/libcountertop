@@ -432,7 +432,16 @@ boot:
   skip: Salta
   stranded: Contatto con lo schermo perso
 broadcast:
+  all: Annuncio a tutti
+  away: 'Non disponibili: {{.Names}}'
+  connecting: Connessione…
+  done: Fine
   from: Da {{.Peer}}
+  heard: 'In ascolto: {{.Names}}'
+  hold: Tieni premuto per parlare
+  muted: Il microfono è disattivato
+  nobody: Nessun dispositivo in ascolto
+  talking: Rilascia per terminare
   title: Annuncio
 buttons:
   dynamic: Contenuto in riproduzione
@@ -2246,6 +2255,7 @@ peer:
   cap:
     audio: Chiamate
     broadcast: Annunci
+    live: Annunci dal vivo
     sync: Sincronizzazione impostazioni
     video: Videochiamate
   checking: Verifica in corso

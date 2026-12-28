@@ -58,10 +58,12 @@ type exchange struct {
 	entries func() []mdnswatch.Entry
 	port    int
 
+	ring, tail time.Duration
+
 	mu      sync.Mutex
 	open    map[string]*far
 	answers map[string]Kiosk
-	asking  map[string]bool
+	asking  map[string]chan struct{}
 }
 
 func (i *Intercom) exchange(ctx context.Context, calls *call.Calls, key string) *exchange {
@@ -74,9 +76,11 @@ func (i *Intercom) exchange(ctx context.Context, calls *call.Calls, key string) 
 		watch:   watch,
 		entries: watch.Entries,
 		port:    Port,
+		ring:    ringFor,
+		tail:    tailFor,
 		open:    map[string]*far{},
 		answers: map[string]Kiosk{},
-		asking:  map[string]bool{},
+		asking:  map[string]chan struct{}{},
 	}
 }
 
@@ -203,6 +207,12 @@ func (x *exchange) handler() http.Handler {
 func (x *exchange) identity(w http.ResponseWriter, r *http.Request) {
 	me := x.self()
 	host, _, _ := net.SplitHostPort(r.RemoteAddr)
+	secure, known := x.matching(r.Context(), host)
+	if !known {
+		// A kiosk keeps what it had after a 429, and asks again the next time.
+		reply(w, http.StatusTooManyRequests, answer{Status: "unknown"})
+		return
+	}
 	reply(w, http.StatusOK, identity{
 		ID:       me.ID,
 		Name:     me.Name,
@@ -211,7 +221,7 @@ func (x *exchange) identity(w http.ResponseWriter, r *http.Request) {
 		Key:      x.sign.fingerprint(),
 		DND:      !x.i.options.Settings.Read().Incoming,
 		Video:    x.calls.Video(),
-		Endpoint: endpoint{Port: x.port, TLS: x.matching(r.Context(), host)},
+		Endpoint: endpoint{Port: x.port, TLS: secure},
 	})
 }
 
@@ -225,7 +235,7 @@ func (x *exchange) invited(w http.ResponseWriter, r *http.Request) {
 	case !ok || from != m.From.ID:
 		reply(w, http.StatusForbidden, answer{Status: "key"})
 		return
-	case m.Kind != "" && m.Kind != "call":
+	case m.Kind != "" && m.Kind != "call" && m.Kind != announcement:
 		reply(w, http.StatusOK, answer{Status: "refused"})
 		return
 	}
@@ -243,6 +253,10 @@ func (x *exchange) invited(w http.ResponseWriter, r *http.Request) {
 	}
 	f := x.far(m.Call, k.ID, hostPort(host, k.Port), false)
 	f.secure = m.From.TLS
+	if m.Kind == announcement {
+		reply(w, http.StatusOK, x.hear(f, k.Name))
+		return
+	}
 	f.video = x.calls.Video() && m.Video != nil && m.Video.Camera
 	f.keep()
 	a := answer{Status: "ringing", Video: f.video}

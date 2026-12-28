@@ -432,7 +432,16 @@ boot:
   skip: Bỏ qua
   stranded: Mất liên lạc với màn hình
 broadcast:
+  all: Thông báo đến tất cả
+  away: 'Không khả dụng: {{.Names}}'
+  connecting: Đang kết nối…
+  done: Xong
   from: Từ {{.Peer}}
+  heard: 'Đang nghe: {{.Names}}'
+  hold: Giữ để nói
+  muted: Micrô đang tắt tiếng
+  nobody: Không có thiết bị nào nghe được
+  talking: Thả ra để dừng
   title: Phát thông báo
 buttons:
   dynamic: Đang phát gì
@@ -2246,6 +2255,7 @@ peer:
   cap:
     audio: Cuộc gọi
     broadcast: Phát thông báo
+    live: Thông báo trực tiếp
     sync: Đồng bộ cài đặt
     video: Gọi video
   checking: Đang kiểm tra

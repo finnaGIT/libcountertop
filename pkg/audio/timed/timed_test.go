@@ -51,6 +51,8 @@ type controlVolume struct{ level *int }
 func (v controlVolume) Level() int           { return *v.level }
 func (v controlVolume) Set(level int)        { *v.level = level }
 func (controlVolume) Watch(func(int)) func() { return func() {} }
+func (controlVolume) Muted() bool            { return false }
+func (controlVolume) Mute(bool)              {}
 
 type controlMedia struct{ muted *bool }
 
