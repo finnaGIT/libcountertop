@@ -32,6 +32,8 @@ type Ranged struct {
 	mu     sync.Mutex
 	cancel context.CancelFunc
 	chunks chan piece
+	held   []byte
+	heldAt int64
 	cur    []byte
 	pos    int64
 	size   int64
@@ -93,7 +95,7 @@ func (r *Ranged) Size() int64 {
 func (r *Ranged) start(from int64) {
 	ctx, cancel := context.WithCancel(r.parent)
 	chunks := make(chan piece)
-	r.cancel, r.chunks, r.cur, r.pos = cancel, chunks, nil, from
+	r.cancel, r.chunks, r.held, r.cur, r.pos = cancel, chunks, nil, nil, from
 	go r.fetch(ctx, chunks, from)
 }
 
@@ -395,6 +397,11 @@ func (r *Ranged) Read(p []byte) (int, error) {
 			return 0, io.EOF
 		}
 		if next.err != nil {
+			r.mu.Lock()
+			if r.chunks == chunks {
+				r.held, r.cur = nil, nil
+			}
+			r.mu.Unlock()
 			return 0, next.err
 		}
 		if len(next.data) == 0 {
@@ -403,16 +410,30 @@ func (r *Ranged) Read(p []byte) (int, error) {
 
 		r.mu.Lock()
 		if r.chunks == chunks {
-			r.cur = next.data
+			r.took(next.data)
 		}
 		r.mu.Unlock()
 	}
 }
 
+// took holds the next chunk, after what is held when From went back while it was on its way.
+func (r *Ranged) took(data []byte) {
+	if len(r.cur) > 0 {
+		r.held = append(r.held, data...)
+	} else {
+		r.held, r.heldAt = data, r.pos
+	}
+	r.cur = r.held[r.pos-r.heldAt:]
+}
+
 func (r *Ranged) From(off int64) {
-	slog.Debug("fetch from", "at", off)
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if into := off - r.heldAt; len(r.held) > 0 && into >= 0 && into <= int64(len(r.held)) {
+		r.cur, r.pos = r.held[into:], off
+		return
+	}
+	slog.Debug("fetch from", "at", off)
 	r.cancel()
 	r.start(off)
 }

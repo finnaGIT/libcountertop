@@ -109,6 +109,7 @@ func session(ctx context.Context, o Options) error {
 		"--kiosk",
 		"--no-first-run",
 		"--disable-component-update",
+		"--keep-alive-for-test",
 		"--disk-cache-size=" + strconv.Itoa(diskCache),
 	}, o.Args...)
 	env := []string{

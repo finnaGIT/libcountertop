@@ -214,6 +214,100 @@ func TestChunksGrowFromTheFirstAfterEachSeek(t *testing.T) {
 	}
 }
 
+func TestASeekInsideTheHeldChunkAsksForNothingAgain(t *testing.T) {
+	body := content(1000)
+	var mu sync.Mutex
+	asked := map[string]int{}
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		asked[r.Header.Get("Range")]++
+		mu.Unlock()
+		http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(body))
+	}))
+	defer s.Close()
+	r := NewRanged(t.Context(), http.DefaultClient, s.URL, 0, Chunks{Size: 100, Ahead: 2})
+	defer r.Close()
+
+	got := make([]byte, 20)
+	for _, at := range []int64{0, 60, 3, 80, 0} {
+		r.From(at)
+		if _, err := io.ReadFull(r, got); err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(got, body[at:at+20]) {
+			t.Fatalf("from %d: read bytes that do not match", at)
+		}
+	}
+	r.From(40)
+	rest, err := io.ReadAll(r)
+	if err != nil || !bytes.Equal(rest, body[40:]) {
+		t.Fatalf("read %d bytes and %v after going back, want the rest", len(rest), err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	for span, n := range asked {
+		if n > 1 {
+			t.Errorf("%s was asked for %d times", span, n)
+		}
+	}
+}
+
+func TestGoingBackWhileTheNextChunkIsAwaitedLosesNothing(t *testing.T) {
+	body := content(200)
+	release := make(chan struct{})
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Range") == "bytes=100-199" {
+			<-release
+		}
+		http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(body))
+	}))
+	defer s.Close()
+	r := NewRanged(t.Context(), http.DefaultClient, s.URL, 0, Chunks{Size: 100, Ahead: 1})
+	defer r.Close()
+
+	if _, err := io.ReadFull(r, make([]byte, 100)); err != nil {
+		t.Fatal(err)
+	}
+	type result struct {
+		data []byte
+		err  error
+	}
+	read := make(chan result, 1)
+	go func() {
+		data, err := io.ReadAll(r)
+		read <- result{data, err}
+	}()
+	time.Sleep(50 * time.Millisecond)
+	r.From(30)
+	close(release)
+	if got := <-read; got.err != nil || !bytes.Equal(got.data, body[30:]) {
+		t.Fatalf("read %d bytes and %v, want the 170 from 30 on", len(got.data), got.err)
+	}
+}
+
+func TestASeekAfterAFailedChunkTriesAgain(t *testing.T) {
+	body := content(200)
+	var failed atomic.Bool
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Range") == "bytes=100-199" && failed.CompareAndSwap(false, true) {
+			http.Error(w, "busy", http.StatusServiceUnavailable)
+			return
+		}
+		http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(body))
+	}))
+	defer s.Close()
+	r := NewRanged(t.Context(), http.DefaultClient, s.URL, 0, Chunks{Size: 100, Ahead: 1})
+	defer r.Close()
+
+	if _, err := io.ReadAll(r); err == nil {
+		t.Fatal("the failed chunk was not reported")
+	}
+	r.From(50)
+	if got, err := io.ReadAll(r); err != nil || !bytes.Equal(got, body[50:]) {
+		t.Fatalf("read %d bytes and %v after the failure, want the rest", len(got), err)
+	}
+}
+
 func TestSeekReadsWhereverItLands(t *testing.T) {
 	body := content(1000)
 	url, _ := served(t, body)

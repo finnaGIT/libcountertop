@@ -185,6 +185,9 @@ func (f *mp4File) Read(p []byte) (int, error) {
 			return n, nil
 		}
 	}
+	if size := f.r.Size(); size > 0 && f.pos >= size {
+		return 0, io.EOF
+	}
 	if !f.recent.holds(f.pos) {
 		if err := f.fill(f.pos + int64(len(p))); err != nil {
 			return 0, err

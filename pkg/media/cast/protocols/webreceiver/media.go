@@ -26,7 +26,6 @@ import (
 const (
 	settle    = 2 * time.Second
 	ticks     = 500 * time.Millisecond
-	openWait  = 30 * time.Second
 	openCheck = 100 * time.Millisecond
 )
 
@@ -222,6 +221,9 @@ func (b *bridge) serve(w http.ResponseWriter, req *http.Request) {
 }
 
 func (b *bridge) failed(err error) {
+	b.mu.Lock()
+	b.loads++
+	b.mu.Unlock()
 	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
 		b.finished()
 		return
@@ -341,6 +343,7 @@ func (b *bridge) handle(o order, payload []byte) {
 	case "stop":
 		b.mu.Lock()
 		f := b.feed
+		b.loads++
 		b.playing, b.began, b.feed, b.held = false, false, nil, nil
 		b.mu.Unlock()
 		p.Release()
@@ -581,8 +584,7 @@ func (b *bridge) metaOnce(f *urlplayer.Feed) {
 }
 
 func (b *bridge) opened(load int) {
-	deadline := time.Now().Add(openWait)
-	for time.Now().Before(deadline) {
+	for {
 		b.mu.Lock()
 		current := b.loads == load
 		b.mu.Unlock()

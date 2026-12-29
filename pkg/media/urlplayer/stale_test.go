@@ -152,8 +152,11 @@ func TestMP3StartsPartwayBehindATagLargerThanTheBuffer(t *testing.T) {
 	if got := readAll(t, tr); len(got) == 0 {
 		t.Fatal("nothing played from there")
 	}
-	if n := asked.Load(); n != 3 {
-		t.Fatalf("asked the server %d times, want 3: the probe, the start and the spot", n)
+	if n := asked.Load(); n != 2 {
+		t.Fatalf(
+			"asked the server %d times, want 2: the probe and the start, which has the spot",
+			n,
+		)
 	}
 }
 
