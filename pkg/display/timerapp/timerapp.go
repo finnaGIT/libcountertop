@@ -397,18 +397,34 @@ func (a *App) homeView(w *gogui.Window) gogui.View {
 	if len(live) > 0 {
 		valign = gogui.VAlignTop
 	}
-	content = append(content, widgets.LeaveCorner(
-		a.o.UI.Presses.Pressable, "timer-close", widgets.CornerFloating, 1,
-		func() { a.o.Shell.Remove(a.home) },
-	))
 	return gogui.Column(gogui.ContainerCfg{
 		ID:      "timer-home",
 		Sizing:  gogui.FillFill,
-		HAlign:  gogui.HAlignCenter,
-		VAlign:  valign,
-		Padding: gogui.PaddingLarge,
-		Spacing: gogui.SpacingLarge,
-		Content: content,
+		Padding: gogui.NoPadding,
+		Content: []gogui.View{
+			gogui.Column(gogui.ContainerCfg{
+				ID:         "timer-scroll",
+				Sizing:     gogui.FillFill,
+				HAlign:     gogui.HAlignCenter,
+				VAlign:     valign,
+				Padding:    gogui.PaddingLarge,
+				Spacing:    gogui.SpacingLarge,
+				Scrollable: true,
+				ScrollMode: gogui.ScrollVerticalOnly,
+				Clip:       true,
+				OnGesture: func(e gogui.EventCtx) {
+					a.turn.HoldStill(e)
+					if e.Event != nil && !e.Event.IsHandled {
+						a.o.UI.HoldStill(e)
+					}
+				},
+				Content: content,
+			}),
+			widgets.LeaveCorner(
+				a.o.UI.Presses.Pressable, "timer-close", widgets.CornerFloating, 1,
+				func() { a.o.Shell.Remove(a.home) },
+			),
+		},
 	})
 }
 

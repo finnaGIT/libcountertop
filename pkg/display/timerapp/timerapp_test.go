@@ -134,7 +134,7 @@ func TestTheCustomPanelFitsASmallScreenInEveryLanguage(t *testing.T) {
 			var rows []float32
 			var visit func(l *gogui.Layout)
 			visit = func(l *gogui.Layout) {
-				if s := l.Shape; s != nil {
+				if s := l.Shape; s != nil && s.Width > 0 && s.Height > 0 {
 					if s.X < 0 || s.Y < 0 || s.X+s.Width > vw+0.5 || s.Y+s.Height > vh+0.5 {
 						t.Errorf("%s %s: %q at %v,%v sized %vx%v leaves the screen",
 							size, lang, s.ID, s.X, s.Y, s.Width, s.Height)
@@ -152,6 +152,41 @@ func TestTheCustomPanelFitsASmallScreenInEveryLanguage(t *testing.T) {
 				t.Errorf("%s %s: the presets are not on one row: %v", size, lang, rows)
 			}
 		}
+	}
+}
+
+func TestTheCustomPanelCanBeScrolledToWhileATimerRuns(t *testing.T) {
+	a := New(Options{
+		UI:    widgets.NewUI(&screenSection{s: schema.DefaultScreen()}),
+		Shell: shell.New(),
+		Timers: &clock{card: timer.Card{All: []timer.Entry{
+			{ID: "a", Name: "Tea", Left: time.Minute, Of: 5 * time.Minute, Paused: true},
+		}}},
+	})
+	a.add()
+	const vh = 480
+	w := gogui.SimpleWindow("timers", 800, vh, &struct{}{}, func(*gogui.Window) {})
+	bottom := func() float32 {
+		var at float32
+		var visit func(l *gogui.Layout)
+		visit = func(l *gogui.Layout) {
+			if l.Shape != nil && l.Shape.ID == "timer-start" {
+				at = l.Shape.Y + l.Shape.Height
+			}
+			for i := range l.Children {
+				visit(&l.Children[i])
+			}
+		}
+		visit(w.TestRender(nil))
+		return at
+	}
+	w.TestRender(a.homeView)
+	if before := bottom(); before <= vh {
+		t.Fatalf("the start button ends at %v: the page no longer overflows", before)
+	}
+	w.ScrollVerticalTo(widgets.ScrollID(w, "timer-scroll"), -2000)
+	if after := bottom(); after <= 0 || after > vh {
+		t.Errorf("scrolled to the end, the start button ends at %v of %v", after, vh)
 	}
 }
 

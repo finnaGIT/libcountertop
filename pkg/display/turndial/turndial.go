@@ -88,6 +88,24 @@ func (d *Dial) isTouching() bool {
 	return d.touching
 }
 
+// HoldStill keeps the page behind the dial from scrolling while a finger that began on it slides off.
+func (d *Dial) HoldStill(e gogui.EventCtx) {
+	if e.Event == nil || e.Event.GestureType != gogui.GesturePan || !d.isTouching() {
+		return
+	}
+	switch e.Event.GesturePhase {
+	case gogui.GesturePhaseBegan:
+		d.touch(false)
+		d.release()
+		return
+	case gogui.GesturePhaseChanged:
+	default:
+		d.touch(false)
+		d.release()
+	}
+	e.Consume()
+}
+
 // press starts a turn where the finger lands.
 func (d *Dial) press(x, y float32) {
 	d.mu.Lock()

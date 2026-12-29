@@ -51,6 +51,30 @@ func TestTheDialRedrawsWhenOnlyItsLabelChanges(t *testing.T) {
 	}
 }
 
+func TestThePageHoldsStillWhileAFingerSlidesOffTheDial(t *testing.T) {
+	d := &Dial{Most: 60, PerTurn: 60}
+	held := func(phase gogui.GesturePhase) bool {
+		e := &gogui.Event{GestureType: gogui.GesturePan, GesturePhase: phase}
+		d.HoldStill(gogui.EventCtx{Event: e})
+		return e.IsHandled
+	}
+	if held(gogui.GesturePhaseChanged) {
+		t.Error("the page cannot scroll with no finger on the dial")
+	}
+	d.touch(true)
+	d.press(100, 0)
+	if !held(gogui.GesturePhaseChanged) {
+		t.Error("the page scrolled under a finger that slid off the dial")
+	}
+	held(gogui.GesturePhaseEnded)
+	if d.isTouching() || d.move(0, 100) {
+		t.Error("the dial still turns after the finger lifted away from it")
+	}
+	if held(gogui.GesturePhaseChanged) {
+		t.Error("the page cannot scroll after the finger lifted")
+	}
+}
+
 func TestTurningAcrossTheSeamIsAShortTurn(t *testing.T) {
 	// Just past the left end of atan2's range back round to just before it.
 	from, to := math.Pi-0.05, -math.Pi+0.05
