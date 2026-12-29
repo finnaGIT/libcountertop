@@ -36,6 +36,8 @@ const (
 	playIcon     = 5.5
 	extraUnits   = 3.5
 	coverRound   = 0.03
+	smallUnit    = 6
+	smallRow     = 6
 )
 
 type look struct {

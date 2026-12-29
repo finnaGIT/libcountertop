@@ -3074,7 +3074,10 @@ timer:
   preset: '{{.Minutes}} 分鐘'
   custom: 自訂
   running: 計時中
+  hours: 小時
   minutes: 分鐘
+  seconds: 秒
+  in_minutes: （分鐘）
   resume: 繼續
   start: 開始
   failed: 未傳送

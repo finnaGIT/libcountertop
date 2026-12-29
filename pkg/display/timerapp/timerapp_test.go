@@ -3,11 +3,19 @@ package timerapp
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	gogui "github.com/go-gui-org/go-gui/gui"
+
 	"github.com/ygelfand/libcountertop/pkg/assistant/timer"
+	"github.com/ygelfand/libcountertop/pkg/display/appearance"
 	"github.com/ygelfand/libcountertop/pkg/display/shell"
+	"github.com/ygelfand/libcountertop/pkg/display/theme"
+	"github.com/ygelfand/libcountertop/pkg/display/widgets"
+	"github.com/ygelfand/libcountertop/pkg/say"
+	"github.com/ygelfand/libcountertop/pkg/settings/schema"
 )
 
 type clock struct {
@@ -93,6 +101,56 @@ func TestTheBigButtonsFitOnOneRow(t *testing.T) {
 		side := quickSide(s[0], s[1])
 		if all := side * float32(len(quick)+1); all > s[0] {
 			t.Errorf("%v: %d buttons of %v px need %v px", s, len(quick)+1, side, all)
+		}
+	}
+}
+
+type screenSection struct{ s schema.Screen }
+
+func (c *screenSection) Read() schema.Screen { return c.s }
+
+func (c *screenSection) Update(change func(*schema.Screen)) error {
+	change(&c.s)
+	return nil
+}
+
+func TestTheCustomPanelFitsASmallScreenInEveryLanguage(t *testing.T) {
+	before, spoken := gogui.CurrentTheme(), say.Chosen()
+	defer func() { gogui.SetTheme(before); say.Use(spoken) }()
+	const vw, vh = 800, 480
+	for _, size := range []string{appearance.SizeMini, appearance.SizeCompact, appearance.SizeMedium} {
+		look := appearance.Look("", "", size, schema.FontStyle, theme.Custom{})
+		gogui.SetTheme(look)
+		for _, lang := range say.Languages() {
+			say.Use(lang)
+			a := New(Options{
+				UI:     widgets.NewUI(&screenSection{s: schema.DefaultScreen()}),
+				Shell:  shell.New(),
+				Timers: &clock{},
+			})
+			a.add()
+			w := gogui.SimpleWindow("timers", vw, vh, &struct{}{}, func(*gogui.Window) {})
+			w.SetTheme(look)
+			var rows []float32
+			var visit func(l *gogui.Layout)
+			visit = func(l *gogui.Layout) {
+				if s := l.Shape; s != nil {
+					if s.X < 0 || s.Y < 0 || s.X+s.Width > vw+0.5 || s.Y+s.Height > vh+0.5 {
+						t.Errorf("%s %s: %q at %v,%v sized %vx%v leaves the screen",
+							size, lang, s.ID, s.X, s.Y, s.Width, s.Height)
+					}
+					if strings.HasPrefix(s.ID, "timer-preset-") {
+						rows = append(rows, s.Y)
+					}
+				}
+				for i := range l.Children {
+					visit(&l.Children[i])
+				}
+			}
+			visit(w.TestRender(a.homeView))
+			if len(rows) != len(presets) || slices.Min(rows) != slices.Max(rows) {
+				t.Errorf("%s %s: the presets are not on one row: %v", size, lang, rows)
+			}
 		}
 	}
 }

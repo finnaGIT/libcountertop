@@ -3,6 +3,10 @@ package turndial
 import (
 	"math"
 	"testing"
+
+	gogui "github.com/go-gui-org/go-gui/gui"
+
+	"github.com/ygelfand/libcountertop/pkg/display/theme"
 )
 
 func TestAQuarterTurnIsAQuarterOfTheSteps(t *testing.T) {
@@ -12,6 +16,38 @@ func TestAQuarterTurnIsAQuarterOfTheSteps(t *testing.T) {
 	}
 	if steps, _ := Turned(math.Pi/2, 0, 60, 0); steps != -15 {
 		t.Errorf("a quarter turn back = %d steps, want -15", steps)
+	}
+}
+
+func drawnVersion(l *gogui.Layout) uint64 {
+	if l.Shape != nil && l.Shape.ID == "dial-canvas" {
+		return l.Shape.Version
+	}
+	for i := range l.Children {
+		if v := drawnVersion(&l.Children[i]); v != 0 {
+			return v
+		}
+	}
+	return 0
+}
+
+func TestTheDialRedrawsWhenOnlyItsLabelChanges(t *testing.T) {
+	d := &Dial{Most: 60, PerTurn: 60}
+	w := gogui.NewTestWindow(t, gogui.WindowCfg{})
+	draw := func(label string) uint64 {
+		return drawnVersion(w.TestRender(func(*gogui.Window) gogui.View {
+			return d.View(Look{ID: "dial", Side: 200, Palette: theme.Default(), Label: label})
+		}))
+	}
+	first := draw("0:00")
+	if first == 0 {
+		t.Fatal("no dial was drawn")
+	}
+	if draw("0:00") != first {
+		t.Error("the dial redraws when nothing changed")
+	}
+	if draw("0:05") == first {
+		t.Error("the dial keeps its old drawing when the seconds change")
 	}
 }
 

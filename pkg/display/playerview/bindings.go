@@ -47,6 +47,7 @@ type Renderer struct {
 	kit     widgets.Toolkit
 	seeking scrub
 	pane    pane
+	more    bool
 	casting casting
 	nearby  nearby
 	guide   guiding

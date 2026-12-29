@@ -171,7 +171,11 @@ func (a *Apps) body(w *gogui.Window, look *widgets.UI) gogui.View {
 	if len(list) == 0 {
 		note = say.T("apps.empty")
 	}
-	content = append(content, gogui.Label(note, widgets.Secondary()))
+	hint := widgets.Secondary()
+	hint.Align = gogui.TextAlignCenter
+	content = append(content, gogui.Text(gogui.TextCfg{
+		Text: note, TextStyle: hint, Mode: gogui.TextModeWrap,
+	}))
 
 	return gogui.Column(gogui.ContainerCfg{
 		Sizing:  gogui.FillFill,
@@ -286,7 +290,7 @@ func (a *Apps) tile(
 	if docked {
 		starStyle.Color = widgets.Color(pal.Warning)
 	}
-	starStyle.Size = name.Size
+	starStyle.Size = gogui.CurrentTheme().Cfg.SizeTextLarge * scale
 	star := look.Presses.Pressable(gogui.Row, gogui.ContainerCfg{
 		ID:          "app-star-" + app.ID,
 		Float:       true,

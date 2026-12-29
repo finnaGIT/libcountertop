@@ -201,37 +201,36 @@ func (a *App) customPanel(w *gogui.Window, width, height float32) gogui.View {
 	seconds := func(by int) func() {
 		return func() { a.edit(func(d *draft) { d.s = clamp(d.s+by, 0, 59) }) }
 	}
-	steps := row(
-		a.quickKey("timer-hour-down", key, "−1", "h", "", false, hours(-60)),
-		a.quickKey(
-			"timer-seconds-down",
-			key,
-			fmt.Sprintf("−%d", secondsStep),
-			"s",
-			"",
-			false,
-			seconds(-secondsStep),
-		),
-		a.quickKey(
-			"timer-seconds-up",
-			key,
-			fmt.Sprintf("+%d", secondsStep),
-			"s",
-			"",
-			false,
-			seconds(secondsStep),
-		),
-		a.quickKey("timer-hour-up", key, "+1", "h", "", false, hours(60)),
-	)
+	unit := func(name string) gogui.View { return gogui.Label(name, widgets.Secondary()) }
+	steps := gogui.Row(gogui.ContainerCfg{
+		Sizing:  gogui.FitFit,
+		VAlign:  gogui.VAlignMiddle,
+		Padding: gogui.NoPadding,
+		Spacing: gogui.SpacingLarge,
+		Content: []gogui.View{
+			row(
+				unit(say.T("timer.hours")),
+				a.quickKey("timer-hour-down", key, "−1", "", false, hours(-60)),
+				a.quickKey("timer-hour-up", key, "+1", "", false, hours(60)),
+			),
+			row(
+				unit(say.T("timer.seconds")),
+				a.quickKey("timer-seconds-down", key, fmt.Sprintf("−%d", secondsStep), "",
+					false, seconds(-secondsStep)),
+				a.quickKey("timer-seconds-up", key, fmt.Sprintf("+%d", secondsStep), "",
+					false, seconds(secondsStep)),
+			),
+		},
+	})
 
-	chips := make([]gogui.View, len(presets))
+	chips := []gogui.View{unit(say.T("timer.minutes"))}
 	for i, p := range presets {
-		chips[i] = a.quickKey(fmt.Sprintf("timer-preset-%d", i), key,
-			fmt.Sprint(int(p/time.Minute)), say.T("timer.minutes"), "", d.length() == p,
+		chips = append(chips, a.quickKey(fmt.Sprintf("timer-preset-%d", i), key,
+			fmt.Sprint(int(p/time.Minute)), "", d.length() == p,
 			func() {
 				a.turn.Set(int(p / time.Minute))
 				a.edit(func(d *draft) { d.s = 0 })
-			})
+			}))
 	}
 	room := width - style.Reach()
 	if wide {
@@ -241,6 +240,7 @@ func (a *App) customPanel(w *gogui.Window, width, height float32) gogui.View {
 		Width:   room,
 		Sizing:  gogui.FixedFit,
 		HAlign:  gogui.HAlignCenter,
+		VAlign:  gogui.VAlignMiddle,
 		Padding: gogui.NoPadding,
 		Spacing: gogui.SpacingMedium,
 		Wrap:    true,
@@ -274,12 +274,11 @@ func (a *App) customPanel(w *gogui.Window, width, height float32) gogui.View {
 			"timer-custom-cancel",
 			key,
 			"",
-			say.T("common.actions.cancel"),
 			"mdi:close",
 			false,
 			a.closeCustom,
 		),
-		a.quickKey("timer-start", key, "", say.T("timer.start"), "mdi:play", d.length() > 0, start),
+		a.quickKey("timer-start", key, "", "mdi:play", d.length() > 0, start),
 	)
 
 	controls := gogui.Column(gogui.ContainerCfg{
@@ -364,7 +363,11 @@ func (a *App) homeView(w *gogui.Window) gogui.View {
 	width, height := float32(vw), float32(vh)
 	live := running(a.o.Timers.Now())
 
-	content := []gogui.View{a.title(say.T("timer.app"))}
+	title := a.title(say.T("timer.app"))
+	if len(live) == 0 {
+		title = inMinutes(title)
+	}
+	content := []gogui.View{title}
 	if a.failing() {
 		content = append(content, a.notice(say.T("timer.failed")))
 	}
@@ -380,7 +383,7 @@ func (a *App) homeView(w *gogui.Window) gogui.View {
 				break
 			}
 		}
-		content = append(content, a.heading(say.T("timer.new")))
+		content = append(content, inMinutes(a.heading(say.T("timer.new"))))
 	}
 	a.mu.Lock()
 	custom := a.custom
@@ -406,6 +409,18 @@ func (a *App) homeView(w *gogui.Window) gogui.View {
 		Padding: gogui.PaddingLarge,
 		Spacing: gogui.SpacingLarge,
 		Content: content,
+	})
+}
+
+func inMinutes(title gogui.View) gogui.View {
+	st := widgets.Secondary()
+	st.Size = gogui.CurrentTheme().Cfg.SizeTextLarge
+	return gogui.Row(gogui.ContainerCfg{
+		Sizing:  gogui.FitFit,
+		VAlign:  gogui.VAlignMiddle,
+		Padding: gogui.NoPadding,
+		Spacing: gogui.SpacingMedium,
+		Content: []gogui.View{title, gogui.Label(say.T("timer.in_minutes"), st)},
 	})
 }
 
@@ -499,7 +514,7 @@ func (a *App) quickRow(width, height float32, custom bool) gogui.View {
 	keys := make([]gogui.View, 0, len(quick)+1)
 	for i, d := range quick {
 		keys = append(keys, a.quickKey(fmt.Sprintf("timer-quick-%d", i), side,
-			fmt.Sprint(int(d/time.Minute)), say.T("timer.minutes"), "", false,
+			fmt.Sprint(int(d/time.Minute)), "", false,
 			func() { a.start("", d) }))
 	}
 	toggle := a.add
@@ -512,8 +527,7 @@ func (a *App) quickRow(width, height float32, custom bool) gogui.View {
 			"timer-quick-custom",
 			side,
 			"",
-			say.T("timer.custom"),
-			"mdi:plus",
+			"mdi:pencil",
 			custom,
 			toggle,
 		),
@@ -527,29 +541,26 @@ func (a *App) quickRow(width, height float32, custom bool) gogui.View {
 	})
 }
 
-// quickKey is a round button: a large value or icon over a small word. on fills it,
-// for the choice it stands for or the action it starts.
+// quickKey is a round button with a value or an icon; on fills it.
 func (a *App) quickKey(
 	id string,
 	side float32,
-	big, small, icon string,
+	value, icon string,
 	on bool,
 	do func(),
 ) gogui.View {
 	pal := a.o.UI.Palette()
-	fill, ink, word := pal.Surface, pal.Accent, pal.Muted
+	fill, ink := pal.Surface, pal.Accent
 	if on {
-		fill, ink, word = pal.Accent, pal.Background, pal.Background
+		fill, ink = pal.Accent, pal.Background
 	}
-	var top gogui.View
+	size := side * 0.45
+	face := gogui.Label(value, clockview.Lettering(glyph.TypefaceBold, size, ink))
 	if icon != "" {
 		st := widgets.IconStyle(widgets.Color(ink))
-		st.Family, st.Size = icons.Family, side*0.34
-		top = gogui.Label(icons.Glyph(icons.Named(icon)), st)
-	} else {
-		top = gogui.Label(big, clockview.Lettering(glyph.TypefaceBold, side*0.34, ink))
+		st.Family, st.Size = icons.Family, size
+		face = gogui.Label(icons.Glyph(icons.Named(icon)), st)
 	}
-	under := clockview.Lettering(glyph.TypefaceRegular, side*0.13, word)
 	return a.o.UI.Presses.Inked(gogui.Column, gogui.ContainerCfg{
 		ID:      id,
 		Width:   side,
@@ -560,7 +571,7 @@ func (a *App) quickKey(
 		VAlign:  gogui.VAlignMiddle,
 		Radius:  gogui.RadiusPx(side / 2),
 		Color:   widgets.Color(fill),
-		Content: []gogui.View{top, gogui.Label(small, under)},
+		Content: []gogui.View{face},
 	}, widgets.Color(pal.Text), func(gogui.EventCtx) { do() })
 }
 

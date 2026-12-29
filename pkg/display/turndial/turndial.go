@@ -3,6 +3,8 @@
 package turndial
 
 import (
+	"fmt"
+	"hash/fnv"
 	"math"
 	"sync"
 
@@ -139,11 +141,13 @@ func (d *Dial) View(l Look) gogui.View {
 	big := clockview.Lettering(glyph.TypefaceBold, side*0.2, l.Palette.Text)
 	small := clockview.Lettering(glyph.TypefaceRegular, side*0.08, l.Palette.Muted)
 
+	version := fnv.New64a()
+	fmt.Fprintf(version, "%d %v %q %q %v", value, side, l.Label, l.Under, l.Palette)
 	canvas := gogui.DrawCanvas(gogui.DrawCanvasCfg{
 		ID:      l.ID + "-canvas",
 		Width:   side,
 		Height:  side,
-		Version: uint64(value)<<8 | uint64(side),
+		Version: version.Sum64(),
 		OnDraw: func(dc *gogui.DrawContext) {
 			cx, cy := side/2, side/2
 			dc.Circle(cx, cy, radius, track, wide)

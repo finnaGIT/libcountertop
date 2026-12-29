@@ -6,7 +6,9 @@ import (
 
 	gogui "github.com/go-gui-org/go-gui/gui"
 
+	"github.com/ygelfand/libcountertop/pkg/display/appearance"
 	"github.com/ygelfand/libcountertop/pkg/display/shell"
+	"github.com/ygelfand/libcountertop/pkg/display/theme"
 	"github.com/ygelfand/libcountertop/pkg/display/widgets"
 	"github.com/ygelfand/libcountertop/pkg/media/nowplaying"
 	"github.com/ygelfand/libcountertop/pkg/settings/schema"
@@ -26,6 +28,40 @@ type seekablePlayer struct {
 }
 
 func (p seekablePlayer) Transport() nowplaying.Controller { return p.transport }
+
+func TestThePlayerStaysOnASmallScreen(t *testing.T) {
+	before := gogui.CurrentTheme()
+	defer gogui.SetTheme(before)
+	for _, size := range []string{
+		appearance.SizeMini, appearance.SizeCompact, appearance.SizeMedium, appearance.SizeLarge,
+	} {
+		theme := appearance.Look("", "", size, schema.FontStyle, theme.Custom{})
+		gogui.SetTheme(theme)
+		presentation := widgets.NewUI(&screenSection{s: schema.DefaultScreen()})
+		presentation.Reset()
+		p := New(Dependencies{
+			Player: playing{now: nowplaying.Now{
+				Playing: true, Title: "Night Shift", Length: 196 * time.Second,
+				Can: nowplaying.CanPause | nowplaying.CanNext | nowplaying.CanPrevious,
+			}},
+			Shell: shell.New(),
+			UI:    presentation,
+		})
+		const vw = 800
+		w := gogui.SimpleWindow("player", vw, 480, &struct{}{}, func(*gogui.Window) {})
+		w.SetTheme(theme)
+		var visit func(l *gogui.Layout)
+		visit = func(l *gogui.Layout) {
+			if s := l.Shape; s != nil && s.X+s.Width > vw+0.5 {
+				t.Errorf("%s: %q ends at %v on a %d wide screen", size, s.ID, s.X+s.Width, vw)
+			}
+			for i := range l.Children {
+				visit(&l.Children[i])
+			}
+		}
+		visit(w.TestRender(p.Body))
+	}
+}
 
 func TestATapOnTheWaveformSeeks(t *testing.T) {
 	bar := seekable{to: make(chan time.Duration, 1)}
