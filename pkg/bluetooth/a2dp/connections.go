@@ -229,7 +229,8 @@ func (c *connections) Event(e pair.Event) ([]pair.Command, error) {
 		}
 		handle, _ := pair.Handle(e.Params)
 		if c.speaking(address) {
-			c.outputs[handle] = &output{links: c, address: address, handle: handle}
+			c.outputs[handle] = &output{links: c, address: address, handle: handle,
+				since: time.Now()}
 			slog.Info("bluetooth out connected", "address", address, "handle", handle)
 			c.linked(handle)
 			c.changed()

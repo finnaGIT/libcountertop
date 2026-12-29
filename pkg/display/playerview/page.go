@@ -2,6 +2,7 @@ package playerview
 
 import (
 	"fmt"
+	"math"
 	"strings"
 
 	gogui "github.com/go-gui-org/go-gui/gui"
@@ -75,7 +76,7 @@ func (p *Renderer) Body(w *gogui.Window) gogui.View {
 	now := p.options.Player.Now()
 	vw, vh := w.WindowSize()
 	whole := ui.Rect{W: vw, H: vh}
-	cover := p.large.picture(now.Art, now.ArtID)
+	cover := p.large.picture(now.Art, now.ArtID, largestCover(vw, vh))
 	l := newLook(cover != nil, vw, vh)
 	pad := float32(min(vw, vh)) * edgeShare
 	b := p.badge(w, now, l, float32(vw)*wideShare-2*pad)
@@ -135,6 +136,21 @@ func (p *Renderer) Body(w *gogui.Window) gogui.View {
 	})
 }
 
+func wideSide(vw, vh int) float32 {
+	pad := float32(min(vw, vh)) * edgeShare
+	return min(float32(vw)*wideShare, float32(vh)) - 2*pad
+}
+
+func uprightSide(vw, vh int) float32 {
+	pad := float32(min(vw, vh)) * edgeShare
+	return min((float32(vw)-2*pad)*uprightWidth, float32(vh)*uprightCover)
+}
+
+func largestCover(vw, vh int) int {
+	long, short := max(vw, vh), min(vw, vh)
+	return int(math.Ceil(float64(max(wideSide(long, short), uprightSide(short, long)))))
+}
+
 func (p *Renderer) wide(
 	w *gogui.Window,
 	now nowplaying.Now,
@@ -154,8 +170,7 @@ func (p *Renderer) wide(
 		Content: p.column(w, now, l, rightW-pad),
 	}
 	if _, sing := p.singing(now); len(now.Queue) == 0 && !sing {
-		side = min(leftW-2*pad, float32(vh)-2*pad)
-		leftContent = []gogui.View{p.cover(cover, side)}
+		leftContent = []gogui.View{p.cover(cover, wideSide(vw, vh))}
 		rightCfg.VAlign = gogui.VAlignMiddle
 		rightCfg.HAlign = gogui.HAlignCenter
 		rightCfg.Spacing = gogui.SpacingLarge
@@ -190,8 +205,7 @@ func (p *Renderer) upright(
 ) gogui.View {
 	pad := float32(min(vw, vh)) * edgeShare
 	width := float32(vw) - 2*pad
-	side := min(width*uprightWidth, float32(vh)*uprightCover)
-	content := []gogui.View{p.cover(cover, side), p.words(w, now, l, width)}
+	content := []gogui.View{p.cover(cover, uprightSide(vw, vh)), p.words(w, now, l, width)}
 	content = append(content, p.controls(w, now, l)...)
 	if s, sing := p.singing(now); sing {
 		content = append(content, header(say.T("player.lyrics"), l), p.lyricLines(now, s, l))

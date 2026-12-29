@@ -1113,6 +1113,51 @@ func TestClosingHandsBackEveryLinkToDrop(t *testing.T) {
 	}
 }
 
+func TestASpeakerThatNeverFinishesConnectingIsDropped(t *testing.T) {
+	r := newRig(t)
+	r.host.speakers.remember(kitchenAt.String())
+	r.host.pairs.Dial(kitchenAt)
+	const handle = 0x0b
+	r.connect(kitchenAt, handle)
+	now := time.Now()
+
+	if got := r.links.stalled(now); len(got) != 0 {
+		t.Fatalf("a speaker that only just connected is dropped: %v", got)
+	}
+	late := now.Add(setupLongest + time.Second)
+	got := r.links.stalled(late)
+	if len(got) != 1 || got[0].String() != pair.Disconnect(handle).String() {
+		t.Fatalf(
+			"a speaker stuck %q gets %v, want its link dropped",
+			r.links.outputs[handle].stage(),
+			got,
+		)
+	}
+	if again := r.links.stalled(late.Add(redialEvery)); len(again) != 0 {
+		t.Errorf("the link is dropped again while it is still going down: %v", again)
+	}
+}
+
+func TestAConnectedSpeakerIsNeverDroppedForBeingSlow(t *testing.T) {
+	r := newRig(t)
+	r.host.speakers.remember(kitchenAt.String())
+	const handle = 0x0c
+	r.connect(kitchenAt, handle)
+	r.deliver()
+	late := time.Now().Add(time.Hour)
+
+	if got := r.links.stalled(late); len(got) != 0 {
+		t.Errorf("a connected speaker with nothing to play is dropped: %v", got)
+	}
+	r.play(1)
+	if !r.links.outputs[handle].playing() {
+		t.Fatal("the speaker did not start")
+	}
+	if got := r.links.stalled(late); len(got) != 0 {
+		t.Errorf("a playing speaker is dropped: %v", got)
+	}
+}
+
 func TestOnlyAutoconnectSpeakersAreRedialed(t *testing.T) {
 	r := newRig(t)
 	for _, at := range []pair.Addr{kitchenAt, porchAt} {

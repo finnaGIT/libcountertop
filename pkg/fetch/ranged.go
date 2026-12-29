@@ -17,6 +17,7 @@ import (
 type Ranged struct {
 	client *http.Client
 	url    string
+	first  int64
 	chunk  int64
 	ahead  int
 	window int64
@@ -48,6 +49,9 @@ type Chunks struct {
 	Size  int64
 	Ahead int
 
+	// First is the size of the chunk at each start and seek; the next ones double up to Size.
+	First int64
+
 	Ask Ask
 
 	Renew func(ctx context.Context) (string, error)
@@ -66,8 +70,12 @@ func NewRanged(ctx context.Context, client *http.Client, url string, size int64,
 	if c.Ahead < 1 {
 		c.Ahead = 1
 	}
+	if c.First <= 0 {
+		c.First = c.Size
+	}
 	r := &Ranged{
-		client: client, url: url, chunk: c.Size, ahead: c.Ahead, window: c.Size * int64(c.Ahead),
+		client: client, url: url, first: c.First, chunk: c.Size,
+		ahead: c.Ahead, window: c.Size * int64(c.Ahead),
 		parent: ctx, size: size,
 		ask: c.Ask, renew: c.Renew, rate: c.Rate, lead: c.Lead, retry: c.Retry,
 		moved: make(chan struct{}, 1),
@@ -149,7 +157,7 @@ func (r *Ranged) launch(
 ) {
 	defer close(pending)
 	slots := make(chan struct{}, r.ahead)
-	for off, size := from, r.chunk; ; off += size {
+	for off, size := from, r.first; ; off, size = off+size, min(2*size, r.chunk) {
 		if off > from {
 			select {
 			case <-sized:

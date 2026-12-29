@@ -67,6 +67,7 @@ const (
 	redialFirst   = 30 * time.Second
 	redialLongest = 5 * time.Minute
 	pageLongest   = 30 * time.Second
+	setupLongest  = 30 * time.Second
 )
 
 var TrimSteps = []int{-18, -15, -12, -9, -6, -3, 0}
@@ -423,6 +424,20 @@ func (c *connections) busy() bool {
 	return active != nil && active.playing()
 }
 
+func (c *connections) stalled(now time.Time) []pair.Command {
+	var drop []pair.Command
+	for h, o := range c.outputs {
+		if o.settled() || now.Sub(o.since) < setupLongest {
+			continue
+		}
+		slog.Warn("bluetooth out never finished connecting", "address", o.address,
+			"name", o.name, "stage", o.stage())
+		o.since = now
+		drop = append(drop, pair.Disconnect(h))
+	}
+	return drop
+}
+
 func (c *connections) redialing(ctx context.Context) {
 	tick := time.NewTicker(redialEvery)
 	defer tick.Stop()
@@ -434,17 +449,26 @@ func (c *connections) redialing(ctx context.Context) {
 		if !c.dialing.at.IsZero() && now.Sub(c.dialing.at) > pageLongest {
 			c.dialing = dialing{}
 		}
-		linked := map[pair.Addr]bool{}
+		linked, settled := map[pair.Addr]bool{}, map[pair.Addr]bool{}
 		for _, o := range c.outputs {
-			linked[o.address] = true
+			linked[o.address], settled[o.address] = true, o.settled()
 		}
+		drop := c.stalled(now)
 		quiet := c.dialing.at.IsZero() && !c.busy()
 		c.mu.Unlock()
 
+		for _, cmd := range drop {
+			if err := c.host.options.Radio().Issue(cmd); err != nil {
+				slog.Warn("bluetooth out dropping", "err", err)
+			}
+		}
+
 		if quiet {
 			for _, a := range c.host.wanted() {
-				if linked[a] {
+				if settled[a] {
 					delete(retry, a)
+				}
+				if linked[a] {
 					continue
 				}
 				r := retry[a]

@@ -15,6 +15,7 @@ import (
 )
 
 const (
+	first     = 256 << 10
 	chunk     = 4 << 20
 	ahead     = 4
 	mostAhead = 64 << 20
@@ -43,7 +44,13 @@ func open(ctx context.Context, client *http.Client, url string, from int64) (str
 	case http.StatusPartialContent:
 		resp.Body.Close()
 		size := total(resp.Header.Get("Content-Range"))
-		r := fetch.NewRanged(ctx, client, url, size, fetch.Chunks{Size: chunk, Ahead: ahead})
+		r := fetch.NewRanged(
+			ctx,
+			client,
+			url,
+			size,
+			fetch.Chunks{Size: chunk, Ahead: ahead, First: first},
+		)
 		if from > 0 {
 			r.From(from)
 		}

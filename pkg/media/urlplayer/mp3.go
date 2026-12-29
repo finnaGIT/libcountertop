@@ -2,10 +2,14 @@ package urlplayer
 
 import (
 	"bufio"
+	"encoding/binary"
 	"errors"
 )
 
-const syncWindow = 64 << 10
+const (
+	syncWindow = 64 << 10
+	headReach  = 4 + 32 + 18
+)
 
 var (
 	mpeg1Layer3 = [16]int{0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0}
@@ -46,6 +50,36 @@ func mp3Sync(r *bufio.Reader) error {
 	return errors.New("urlplayer: mp3: no frame sync")
 }
 
+// mp3Average is the bytes per second by the first frame's Xing, Info or VBRI header, or 0 without one.
+func mp3Average(frame []byte) int64 {
+	version, mono := (frame[1]>>3)&3, frame[3]>>6 == 3
+	samples, side := int64(1152), 32
+	switch {
+	case version == 3 && mono:
+		side = 17
+	case version != 3 && mono:
+		samples, side = 576, 9
+	case version != 3:
+		samples, side = 576, 17
+	}
+	word := binary.BigEndian.Uint32
+	var frames, size int64
+	xing, vbri := frame[4+side:], frame[4+32:]
+	switch {
+	case string(xing[:4]) == "Xing", string(xing[:4]) == "Info":
+		if word(xing[4:])&3 == 3 {
+			frames, size = int64(word(xing[8:])), int64(word(xing[12:]))
+		}
+	case string(vbri[:4]) == "VBRI":
+		size, frames = int64(word(vbri[10:])), int64(word(vbri[14:]))
+	}
+	if frames == 0 {
+		return 0
+	}
+	return size * int64(mp3Rates[version][(frame[2]>>2)&3]) / (frames * samples)
+}
+
+// mp3Pace reads past the ID3 tag and leaves r at the first frame.
 func mp3Pace(r *bufio.Reader) (tag, bytesPerSecond int64) {
 	head, err := r.Peek(10)
 	if err != nil {
@@ -57,22 +91,20 @@ func mp3Pace(r *bufio.Reader) (tag, bytesPerSecond int64) {
 		if head[5]&0x10 != 0 {
 			tag += 10
 		}
+		if _, err := r.Discard(int(tag)); err != nil {
+			return tag, 0
+		}
 	}
-	frame, err := r.Peek(int(tag) + 4)
-	if err != nil {
-		return 0, 0
+	h, err := r.Peek(headReach)
+	if err != nil || mp3FrameLen(h) == 0 {
+		return tag, 0
 	}
-	h := frame[tag:]
-	if h[0] != 0xff || h[1]&0xe0 != 0xe0 || (h[1]>>1)&3 != 1 {
-		return 0, 0
+	if average := mp3Average(h); average > 0 {
+		return tag, average
 	}
 	table := mpeg2Layer3
 	if (h[1]>>3)&3 == 3 {
 		table = mpeg1Layer3
 	}
-	kbps := table[h[2]>>4]
-	if kbps == 0 {
-		return 0, 0
-	}
-	return tag, int64(kbps) * 1000 / 8
+	return tag, int64(table[h[2]>>4]) * 1000 / 8
 }

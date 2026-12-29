@@ -163,6 +163,57 @@ func TestSeekStartsAgainFromTheOffset(t *testing.T) {
 	}
 }
 
+func TestChunksGrowFromTheFirstAfterEachSeek(t *testing.T) {
+	body := content(3000)
+	for _, c := range []struct {
+		name  string
+		first int64
+		from  int64
+		spans []string
+	}{
+		{"growing", 100, 0, []string{"0-99", "100-299", "300-699", "700-1099"}},
+		{"growing after a seek", 100, 1050, []string{"1050-1149", "1150-1349", "1350-1749", "1750-2149"}},
+		{"fixed", 0, 0, []string{"0-399", "400-799", "800-1199"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var mu sync.Mutex
+			asked := map[string]bool{}
+			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				asked[r.Header.Get("Range")] = true
+				mu.Unlock()
+				http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(body))
+			}))
+			defer s.Close()
+			r := NewRanged(
+				t.Context(),
+				http.DefaultClient,
+				s.URL,
+				0,
+				Chunks{Size: 400, Ahead: 2, First: c.first},
+			)
+			defer r.Close()
+			if c.from > 0 {
+				r.From(c.from)
+			}
+			got, err := io.ReadAll(r)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(got, body[c.from:]) {
+				t.Errorf("read back %d bytes that do not match", len(got))
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			for _, span := range c.spans {
+				if !asked["bytes="+span] {
+					t.Errorf("%s was not asked for", span)
+				}
+			}
+		})
+	}
+}
+
 func TestSeekReadsWhereverItLands(t *testing.T) {
 	body := content(1000)
 	url, _ := served(t, body)

@@ -14,7 +14,7 @@ import (
 
 const (
 	pictureWithin = 15 * time.Second
-	pictureMost   = 4 << 20
+	pictureMost   = 16 << 20
 )
 
 func Picture(ctx context.Context, url string) ([]byte, error) {
@@ -32,9 +32,12 @@ func Picture(ctx context.Context, url string) ([]byte, error) {
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("fetch: %s answered %s", url, resp.Status)
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, pictureMost))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, pictureMost+1))
 	if err != nil {
 		return nil, err
+	}
+	if len(body) > pictureMost {
+		return nil, fmt.Errorf("fetch: %s is over %d bytes", url, pictureMost)
 	}
 	c, _, err := image.DecodeConfig(bytes.NewReader(body))
 	if err != nil {

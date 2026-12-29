@@ -27,6 +27,7 @@ type output struct {
 	handle  uint16
 	name    string
 	source  *bt.Source
+	since   time.Time
 
 	sum     []int32
 	idle    bool
@@ -228,6 +229,8 @@ func (o *output) stage() string {
 	}
 	return o.source.Stage().String()
 }
+
+func (o *output) settled() bool { return o.source != nil && o.source.Stage() >= bt.Starting }
 
 func (o *output) ready() bool { return o.source != nil && o.encoder != nil }
 
