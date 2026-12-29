@@ -69,7 +69,11 @@ func TestTheWaitForAVideoLastsUntilItOpensFailsOrStops(t *testing.T) {
 					Output: tellingOutput{failed: r.media.failed},
 					HTTP:   &http.Client{Transport: c.server},
 				})
-				defer r.player.Release()
+				defer func() {
+					r.media.handle(order{Op: "stop"}, nil)
+					time.Sleep(2 * openCheck)
+					synctest.Wait()
+				}()
 
 				began := time.Now()
 				r.media.handle(order{Op: "load", URL: "http://example.com/a.wav"}, nil)
