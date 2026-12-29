@@ -274,6 +274,52 @@ func TestCaptionsInTheVideoAreOfferedAndShown(t *testing.T) {
 	}
 }
 
+func TestTheChosenTrackSurvivesANewList(t *testing.T) {
+	english := Track{URL: "http://subs/en", Lang: "eng"}
+	french := Track{URL: "http://subs/fr", Lang: "fra"}
+	german := Track{URL: "http://subs/de", Lang: "deu"}
+	hello := Cue{Start: time.Second, End: 3 * time.Second, Text: "HELLO"}
+	read := func(_ context.Context, t Track) ([]Cue, error) {
+		return []Cue{{Start: time.Second, End: 3 * time.Second, Text: t.Lang}}, nil
+	}
+
+	t.Run("captions in the video, when files are found", func(t *testing.T) {
+		c := &Captions{Read: read}
+		c.Start("film")
+		c.Heard("film", hello)
+		c.Choose("film", 0)
+		c.Offer("film", []Track{english, french})
+		tracks, chosen, _ := c.State("film")
+		if chosen < 0 || !tracks[chosen].InVideo() {
+			t.Fatalf("track %d of %+v is chosen, want the one in the video", chosen, tracks)
+		}
+		if text, _, _ := c.Line("film", 2*time.Second); text != "HELLO" {
+			t.Errorf("line %q", text)
+		}
+	})
+	t.Run("a file that moved", func(t *testing.T) {
+		c := &Captions{Read: read}
+		c.Start("film")
+		c.Offer("film", []Track{english, french})
+		c.Choose("film", 1)
+		c.Offer("film", []Track{french, english, german})
+		if tracks, chosen, _ := c.State("film"); chosen != 0 {
+			t.Errorf("track %d of %+v is chosen, want the French one", chosen, tracks)
+		}
+	})
+	t.Run("a file that is gone from a shorter list", func(t *testing.T) {
+		c := &Captions{Read: read}
+		c.Start("film")
+		c.Offer("film", []Track{english, french, german})
+		c.Choose("film", 2)
+		c.Offer("film", []Track{english})
+		if _, chosen, busy := c.State("film"); chosen != -1 || busy {
+			t.Errorf("track %d is chosen, busy %v, want none", chosen, busy)
+		}
+		c.Heard("film", hello)
+	})
+}
+
 func popOn(text string) []byte {
 	return cta608.Serialize([]cta608.Token{
 		cta608.SetMode{Mode: cta608.PopOn}, cta608.Command{Op: cta608.ENM},

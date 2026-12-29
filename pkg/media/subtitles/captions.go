@@ -70,10 +70,18 @@ func (c *Captions) Offer(key string, tracks []Track) {
 		c.mu.Unlock()
 		return
 	}
-	inVideo := slices.IndexFunc(c.tracks, Track.InVideo)
+	before := c.tracks
 	c.tracks = slices.Clone(tracks)
-	if inVideo >= 0 && !slices.ContainsFunc(c.tracks, Track.InVideo) {
+	if slices.ContainsFunc(before, Track.InVideo) &&
+		!slices.ContainsFunc(c.tracks, Track.InVideo) {
 		c.tracks = append(c.tracks, Track{})
+	}
+	if c.chosen >= 0 && c.chosen < len(before) {
+		c.chosen = slices.Index(c.tracks, before[c.chosen])
+		if c.chosen < 0 {
+			c.cues, c.busy, c.failed = nil, false, false
+			c.turn++
+		}
 	}
 	auto := c.Wanted != nil && c.chosen < 0 && !c.off && len(tracks) > 0 && !tracks[0].InVideo() &&
 		slices.ContainsFunc(
