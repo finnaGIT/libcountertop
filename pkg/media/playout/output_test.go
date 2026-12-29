@@ -41,7 +41,7 @@ func (e *ending) Previous()                 {}
 type fakeQueue struct {
 	mu      sync.Mutex
 	samples []int16
-	times   int
+	times   float64
 	pulled  uint64
 	heard   uint64
 }
@@ -58,9 +58,9 @@ func (h *fakeQueue) Heard() uint64 {
 	return h.heard
 }
 
-func (h *fakeQueue) Speed(times int) {
+func (h *fakeQueue) Speed(speed float64) {
 	h.mu.Lock()
-	h.times = times
+	h.times = speed
 	h.mu.Unlock()
 }
 
@@ -393,9 +393,45 @@ func TestALiveStreamNeverPlaysFast(t *testing.T) {
 	}
 	c.Speed(2)
 	if q.times > 1 {
-		t.Errorf("a live stream played at speed %d", q.times)
+		t.Errorf("a live stream played at speed %v", q.times)
 	}
 	o.Stop(live)
+}
+
+type pacedSource struct {
+	fastSource
+	pace float64
+}
+
+func (p *pacedSource) Pace() float64 { return p.pace }
+
+func TestLettingGoOfFastForwardGoesBackToTheSourcesOwnSpeed(t *testing.T) {
+	q := &fakeQueue{}
+	o := newOutput()
+	o.q = q
+	src := &pacedSource{pace: 1.5}
+	o.Play(src)
+	if q.times != 1.5 {
+		t.Errorf("it started at %v, want 1.5", q.times)
+	}
+	c := o.cur.card
+	c.Speed(2)
+	if q.times != 2 {
+		t.Errorf("held down it plays at %v, want 2", q.times)
+	}
+	c.Speed(1)
+	if q.times != 1.5 {
+		t.Errorf("let go it plays at %v, want 1.5", q.times)
+	}
+	src.pace = 0.75
+	o.Repace(src)
+	if q.times != 0.75 {
+		t.Errorf("slowed down it plays at %v, want 0.75", q.times)
+	}
+	o.Stop(src)
+	if q.times != 1 {
+		t.Errorf("after the stop the speed is %v, want 1", q.times)
+	}
 }
 
 func TestOnlyAFastSourcePlaysFastAndAStopPutsTheSpeedBack(t *testing.T) {
@@ -410,7 +446,7 @@ func TestOnlyAFastSourcePlaysFastAndAStopPutsTheSpeedBack(t *testing.T) {
 	}
 	c.Speed(2)
 	if q.times > 1 {
-		t.Errorf("a source read in real time played at speed %d", q.times)
+		t.Errorf("a source read in real time played at speed %v", q.times)
 	}
 	o.Stop(slow)
 
@@ -422,11 +458,11 @@ func TestOnlyAFastSourcePlaysFastAndAStopPutsTheSpeedBack(t *testing.T) {
 	}
 	c.Speed(2)
 	if q.times != 2 {
-		t.Errorf("a fast source played at speed %d, want 2", q.times)
+		t.Errorf("a fast source played at speed %v, want 2", q.times)
 	}
 	o.Stop(quick)
 	if q.times != 1 {
-		t.Errorf("the speed stayed at %d after the stop, want 1", q.times)
+		t.Errorf("the speed stayed at %v after the stop, want 1", q.times)
 	}
 }
 

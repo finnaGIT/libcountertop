@@ -326,6 +326,7 @@ func (r *Receiver) launch(a cast.App) {
 	}
 	if err != nil {
 		slog.Warn("a cast app has no page to run", "app", a.ID, "err", err)
+		r.unopened(a)
 		return
 	}
 	title, logo := firstOf(page.Name, a.Name), firstOf(page.Icon, a.Icon)
@@ -343,6 +344,7 @@ func (r *Receiver) launch(a cast.App) {
 	tools, err := r.open(a)
 	if err != nil {
 		slog.Warn("the cast web receiver could not open a page", "app", title, "err", err)
+		r.unopened(a)
 		return
 	}
 	if r.env.Video != nil {
@@ -352,6 +354,17 @@ func (r *Receiver) launch(a cast.App) {
 	}
 	if err := tools.Navigate(target); err != nil {
 		slog.Warn("the cast web receiver could not open a page", "err", err)
+		r.unopened(a)
+	}
+}
+
+// unopened ends an app whose page could not be opened, unless another has taken its place.
+func (r *Receiver) unopened(a cast.App) {
+	r.mu.Lock()
+	current := r.asked.ID == a.ID
+	r.mu.Unlock()
+	if current {
+		r.end()
 	}
 }
 

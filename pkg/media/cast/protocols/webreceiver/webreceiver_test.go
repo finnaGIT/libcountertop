@@ -365,7 +365,11 @@ func TestTheFirstSourceSettlesBeforeItPlays(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, o := range []string{`{"op":"seek","t":0.5}`, `{"op":"play"}`} {
+	for _, o := range []string{
+		`{"op":"rate","rate":1.5}`,
+		`{"op":"seek","t":0.5}`,
+		`{"op":"play"}`,
+	} {
 		if err := c.WriteMessage(websocket.TextMessage, []byte(o)); err != nil {
 			t.Fatal(err)
 		}
@@ -395,6 +399,68 @@ func TestTheFirstSourceSettlesBeforeItPlays(t *testing.T) {
 	}
 	if at := r.player.Begins(); at != 500*time.Millisecond {
 		t.Fatalf("the settled source began at %v, want where the page seeked", at)
+	}
+	paced := func(want float64) {
+		t.Helper()
+		deadline := time.Now().Add(time.Second)
+		for r.player.Rate() != want {
+			if time.Now().After(deadline) {
+				t.Fatalf("the player's speed is %v, want the page's %v", r.player.Rate(), want)
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	paced(1.5)
+	if err := c.WriteMessage(
+		websocket.TextMessage,
+		[]byte(`{"op":"rate","rate":0.75}`),
+	); err != nil {
+		t.Fatal(err)
+	}
+	paced(0.75)
+
+	line := func(want string) {
+		t.Helper()
+		deadline := time.Now().Add(time.Second)
+		for {
+			got, _, _ := r.player.Captions().Line("", 1500*time.Millisecond)
+			if got == want {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("the subtitle is %q, want %q", got, want)
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	for _, step := range []struct{ order, want string }{
+		{`{"op":"subtitles","cues":[{"start":1,"end":2,"text":"one"}]}`, "one"},
+		{`{"op":"subtitles","cues":[]}`, ""},
+	} {
+		if err := c.WriteMessage(websocket.TextMessage, []byte(step.order)); err != nil {
+			t.Fatal(err)
+		}
+		line(step.want)
+	}
+
+	r.media.mu.Lock()
+	feed := r.media.feed
+	r.media.mu.Unlock()
+	if len(feed.Trim(0)) != 2 {
+		t.Fatal("the feed lost its lanes while it played")
+	}
+	r.media.forget()
+	if held := feed.Trim(0); len(held) != 0 {
+		t.Errorf("the feed still holds %v after its cast ended", held)
+	}
+}
+
+func TestAnAppWithNoPageEnds(t *testing.T) {
+	ended := 0
+	r := New(cast.Env{End: func() { ended++ }}, Options{})
+	r.launch(cast.App{ID: "NOPAGE00"})
+	if ended != 1 {
+		t.Fatalf("the app was ended %d times, want once", ended)
 	}
 }
 

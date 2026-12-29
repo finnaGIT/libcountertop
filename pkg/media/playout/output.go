@@ -144,6 +144,7 @@ func (o *Output) Play(src playback.Source) {
 	}
 
 	o.q.Drain()
+	o.q.Speed(pace(src))
 	p.base = o.q.Pulled()
 	o.options.Media().Began(p.card)
 	if replaced {
@@ -934,14 +935,35 @@ func (c *card) fast(s playback.Showing) bool {
 }
 
 func (c *card) Speed(times int) {
-	if times > 1 && !c.fast(c.p.src.Showing()) {
+	if times <= 1 {
+		c.o.Repace(c.p.src)
+		return
+	}
+	if !c.fast(c.p.src.Showing()) {
 		return
 	}
 	c.o.mu.Lock()
 	cur := c.o.cur == c.p
 	c.o.mu.Unlock()
 	if cur {
-		c.o.q.Speed(times)
+		c.o.q.Speed(float64(times))
+	}
+}
+
+func pace(src playback.Source) float64 {
+	if p, ok := src.(playback.Paced); ok {
+		return p.Pace()
+	}
+	return 1
+}
+
+// Repace plays src at its own speed, after that changed or a held-down fast forward ended.
+func (o *Output) Repace(src playback.Source) {
+	o.mu.Lock()
+	cur := o.cur != nil && o.cur.src == src
+	o.mu.Unlock()
+	if cur {
+		o.q.Speed(pace(src))
 	}
 }
 
@@ -1020,7 +1042,7 @@ type Queue interface {
 	Pulled() uint64
 	Heard() uint64
 	Drain()
-	Speed(times int)
+	Speed(speed float64)
 }
 type Media interface {
 	Began(nowplaying.Source)

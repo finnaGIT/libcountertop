@@ -4,6 +4,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ygelfand/libcountertop/pkg/audio/stretch"
 	"github.com/ygelfand/libcountertop/pkg/settings/schema"
 )
 
@@ -26,14 +27,14 @@ type Part struct {
 
 type lane struct {
 	Queue
-	gain     float32
-	duck     float32
-	ducked   float32
-	muted    bool
-	heard    time.Time
-	times    int
-	channels int
-	fast     []int16
+	gain    float32
+	duck    float32
+	ducked  float32
+	muted   bool
+	heard   time.Time
+	speed   float64
+	stretch *stretch.Stretcher
+	fast    []int16
 
 	pulled uint64
 	marks  [kept]mark
@@ -115,29 +116,53 @@ func ramp(samples []int16, from, to float32, ramp int) float32 {
 }
 
 func (l *lane) next(n int) []int16 {
-	if l.times <= 1 || l.channels < 1 {
+	if l.stretch == nil {
 		chunk := l.Next(n)
 		l.pulled += uint64(len(chunk))
 		return chunk
 	}
-	raw := l.Next(n * l.times)
-	l.pulled += uint64(len(raw))
-	frames := len(raw) / (l.channels * l.times)
-	size := frames * l.channels
-	if cap(l.fast) < size {
-		l.fast = make([]int16, size)
+	if l.speed == 1 {
+		held, rest := l.stretch.Held(), l.stretch.Settle()
+		l.stretch = nil
+		l.Return(rest)
+		chunk := l.Next(n)
+		l.pulled += uint64(max(0, held-len(rest)+len(chunk)))
+		return chunk
 	}
-	out := l.fast[:size]
-	for f := range frames {
-		for c := range l.channels {
-			var sum int32
-			for k := range l.times {
-				sum += int32(raw[(f*l.times+k)*l.channels+c])
-			}
-			out[f*l.channels+c] = int16(sum / int32(l.times))
-		}
+	if cap(l.fast) < n {
+		l.fast = make([]int16, n)
 	}
+	taken, held := 0, l.stretch.Held()
+	out := l.fast[:n]
+	out = out[:l.stretch.Read(out, l.speed, func(k int) []int16 {
+		raw := l.Next(k)
+		taken += len(raw)
+		return raw
+	})]
+	l.pulled += uint64(max(0, taken+held-l.stretch.Held()))
 	return out
+}
+
+// take gives up everything not played yet, what the stretcher holds included.
+func (l *lane) take() []int16 {
+	if l.stretch == nil {
+		return l.Take()
+	}
+	return append(l.stretch.Rest(), l.Take()...)
+}
+
+func (l *lane) clear() {
+	l.Clear()
+	if l.stretch != nil {
+		l.stretch.Reset()
+	}
+}
+
+func (l *lane) length() int {
+	if l.stretch == nil {
+		return l.Len()
+	}
+	return l.stretch.Held() + l.Len()
 }
 
 func (b *Bus) lane(s schema.Stream) *lane {
@@ -162,26 +187,38 @@ func (b *Bus) Push(s schema.Stream, samples []int16) { b.lane(s).Push(samples) }
 
 func (b *Bus) Overlay(s schema.Stream, samples []int16) { b.lane(s).Overlay(samples) }
 
-func (b *Bus) Take(s schema.Stream) []int16 { return b.lane(s).Take() }
+func (b *Bus) Take(s schema.Stream) []int16 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.held(s).take()
+}
 
 func (b *Bus) Clear() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for _, l := range b.lanes {
-		l.Clear()
+		l.clear()
 	}
 }
 
-func (b *Bus) ClearStream(s schema.Stream) { b.lane(s).Clear() }
+func (b *Bus) ClearStream(s schema.Stream) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.held(s).clear()
+}
 
-func (b *Bus) StreamLen(s schema.Stream) int { return b.lane(s).Len() }
+func (b *Bus) StreamLen(s schema.Stream) int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.held(s).length()
+}
 
 func (b *Bus) Len() int {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	var most int
 	for _, l := range b.lanes {
-		most = max(most, l.Len())
+		most = max(most, l.length())
 	}
 	return most
 }
@@ -198,11 +235,15 @@ func (b *Bus) Duck(s schema.Stream, gain float32) {
 	b.held(s).duck = max(gain, 0)
 }
 
-func (b *Bus) SetSpeed(s schema.Stream, times, channels int) {
+// SetSpeed plays a stream faster or slower at its own pitch; 1 is normal.
+func (b *Bus) SetSpeed(s schema.Stream, speed float64, rate, channels int) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	l := b.held(s)
-	l.times, l.channels = max(times, 1), channels
+	l.speed = speed
+	if speed != 1 && l.stretch == nil {
+		l.stretch = stretch.New(rate, channels)
+	}
 }
 
 func (b *Bus) Gain(s schema.Stream) float32 {

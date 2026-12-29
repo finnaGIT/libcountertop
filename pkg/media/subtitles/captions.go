@@ -36,6 +36,22 @@ type Captions struct {
 	failed bool
 	turn   int
 	off    bool
+	given  given
+}
+
+type given struct {
+	key  string
+	cues []Cue
+}
+
+// Give shows cues read elsewhere in place of any chosen track, until given none.
+func (c *Captions) Give(key string, cues []Cue) {
+	cues = slices.Clone(cues)
+	sortCues(cues)
+	c.mu.Lock()
+	c.given = given{key: key, cues: cues}
+	c.mu.Unlock()
+	c.changed()
 }
 
 func (c *Captions) Start(key string) {
@@ -161,18 +177,27 @@ func (c *Captions) Line(
 	key string,
 	at time.Duration,
 ) (text string, until time.Duration, changes bool) {
-	c.mu.Lock()
-	if c.key != key || c.chosen < 0 {
-		c.mu.Unlock()
+	cues := c.picked(key)
+	if len(cues) == 0 {
 		return "", 0, false
 	}
-	cues := c.cues
-	if c.tracks[c.chosen].InVideo() {
-		cues = slices.Clone(c.live)
-	}
-	c.mu.Unlock()
 	next, changes := nextChange(cues, at)
 	return Showing(cues, at), next - at, changes
+}
+
+func (c *Captions) picked(key string) []Cue {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(c.given.cues) > 0 && c.given.key == key {
+		return c.given.cues
+	}
+	if c.key != key || c.chosen < 0 || c.chosen >= len(c.tracks) {
+		return nil
+	}
+	if c.tracks[c.chosen].InVideo() {
+		return slices.Clone(c.live)
+	}
+	return c.cues
 }
 
 func (c *Captions) changed() {

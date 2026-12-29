@@ -63,6 +63,12 @@
     link.onopen = () => { for (const m of queue.splice(0)) link.send(m); };
     link.onmessage = (e) => {
       const r = JSON.parse(e.data);
+      for (const room of r.rooms || []) {
+        const b = lanes.get(room.lane);
+        if (!b) continue;
+        b.full = room.full;
+        if (!b.updating) b.ranges = room.buffered;
+      }
       if (r.ev === "done") {
         const b = lanes.get(r.lane);
         if (b) b.done(r);
@@ -359,6 +365,7 @@
       this.appendWindowStart = 0;
       this.appendWindowEnd = Infinity;
       this.ranges = [];
+      this.full = false;
       this.seq = 0;
       this.audioTracks = [];
       this.videoTracks = [];
@@ -393,6 +400,7 @@
       const bytes = data instanceof ArrayBuffer
         ? new Uint8Array(data)
         : new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
+      if (this.full && !this.updating) throw new DOMException("the source buffer is full", "QuotaExceededError");
       const seq = this.begin();
       append({
         op: "append", lane: this.id, seq, offset: this._offset, mode: this._mode,
@@ -531,9 +539,28 @@
     }
   };
 
+  const watched = new WeakSet();
+  const plainCue = (c) => {
+    try { return c.getCueAsHTML().textContent; } catch (e) { return c.text || ""; }
+  };
+  const subtitles = (el) => {
+    const s = states.get(el);
+    if (!s || owner !== el) return;
+    const on = Array.from(el.textTracks).find((t) => t.mode === "showing" && (t.kind === "subtitles" || t.kind === "captions"));
+    const cues = on && on.cues ? Array.from(on.cues) : [];
+    const last = cues[cues.length - 1];
+    const mark = last ? [cues.length, cues[0].startTime, last.startTime, last.endTime].join() : "";
+    if (s.subtitled === on && s.cueMark === mark) return;
+    const had = s.cueMark;
+    s.subtitled = on; s.cueMark = mark;
+    if (!mark && !had) return;
+    order({ op: "subtitles", cues: cues.map((c) => ({ start: c.startTime, end: Math.min(c.endTime, 1e9), text: plainCue(c) })) });
+  };
+
   const report = (el, r) => {
     const s = states.get(el);
     if (!s) return;
+    subtitles(el);
     if (typeof r.t === "number" && !s.seeking) mark(s, r.t);
     if (typeof r.frames === "number") s.frames = r.frames;
     switch (r.ev) {
@@ -554,8 +581,7 @@
         break;
       case "playing":
         if (s.paused) { s.paused = false; fire(el, "play"); }
-        s.waiting = false; s.starting = false; fire(el, "playing");
-        break;
+        s.waiting = false; s.starting = false; fire(el, "playing");        break;
       case "pause":
         if (!s.paused) { s.paused = true; fire(el, "pause"); }
         break;
@@ -589,6 +615,7 @@
     if (had) stop(el);
     states.set(el, s);
     owner = el;
+    if (!watched.has(el)) { watched.add(el); el.textTracks.addEventListener("change", () => subtitles(el)); }
     if (had) fire(el, "loadstart"); else fire(el, "emptied", "loadstart");
   };
   const begin = (el, url) => {
@@ -768,7 +795,10 @@
   });
   virtual(proto, "played", (s) => timeRanges(whole(s)));
   virtual(proto, "playbackRate", (s) => s.rate, (s, el, v) => {
-    mark(s, now(s)); s.rate = Number(v);
+    v = Number(v);
+    if (v === s.rate) return;
+    mark(s, now(s)); s.rate = v;
+    if (v > 0) order({ op: "rate", rate: v });
     fire(el, "ratechange");
   });
   virtual(proto, "volume", (s) => s.volume, (s, el, v) => {

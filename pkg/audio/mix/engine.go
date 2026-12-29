@@ -370,7 +370,7 @@ func (l Lane) Overlay(samples []int16) { l.e.Overlay(l.stream, samples) }
 func (l Lane) Take() []int16           { return l.e.Take(l.stream) }
 func (l Lane) Queued() int             { return l.e.StreamLen(l.stream) / l.e.Channels }
 func (l Lane) Drain()                  { l.e.ClearStream(l.stream) }
-func (l Lane) Speed(times int)         { l.e.SetSpeed(l.stream, times, l.e.Channels) }
+func (l Lane) Speed(speed float64)     { l.e.SetSpeed(l.stream, speed, l.e.Rate, l.e.Channels) }
 func (l Lane) Heard() uint64           { return l.e.Heard(l.stream) }
 func (l Lane) Pulled() uint64          { return l.e.Pulled(l.stream) / uint64(l.e.Channels) }
 

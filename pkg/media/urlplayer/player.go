@@ -58,6 +58,7 @@ type Player struct {
 	program  *programmed
 
 	captions subtitles.Captions
+	rate     float64
 }
 
 type Status struct {
@@ -141,6 +142,7 @@ func (p *Player) fresh() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.counted = 0
+	p.rate = 0
 	p.live = nil
 	p.program = nil
 	slog.Debug("the url player forgot the live window")
@@ -388,6 +390,31 @@ func (p *Player) seek(only *track, to time.Duration) error {
 	}
 	p.swap(p.track(t.media, t.feed, max(to, 0)), paused)
 	return nil
+}
+
+// SetRate plays what is loaded at another speed, until something else is loaded.
+func (p *Player) SetRate(rate float64) error {
+	p.mu.Lock()
+	t, shown := p.cur, p.shown
+	if t == nil {
+		p.mu.Unlock()
+		return errIdle
+	}
+	p.rate = rate
+	p.mu.Unlock()
+	if o, ok := p.o.Output.(playback.Repacer); ok && shown != nil {
+		o.Repace(shown)
+	}
+	return nil
+}
+
+func (p *Player) Rate() float64 {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.rate == 0 {
+		return 1
+	}
+	return p.rate
 }
 
 type seekHolder interface {

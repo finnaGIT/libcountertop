@@ -18,6 +18,7 @@ import (
 	"github.com/gorilla/websocket"
 
 	"github.com/ygelfand/libcountertop/pkg/media/cast"
+	"github.com/ygelfand/libcountertop/pkg/media/subtitles"
 	"github.com/ygelfand/libcountertop/pkg/media/urlplayer"
 	"github.com/ygelfand/libcountertop/pkg/runtime/safe"
 )
@@ -35,6 +36,7 @@ type order struct {
 	Start   float64 `json:"start"`
 	T       float64 `json:"t"`
 	From    float64 `json:"from"`
+	Rate    float64 `json:"rate"`
 	Until   float64 `json:"until"`
 	Lane    int     `json:"lane"`
 	Seq     int     `json:"seq"`
@@ -50,8 +52,24 @@ type order struct {
 
 	Fields map[string]string `json:"fields"`
 
+	Cues []cue `json:"cues"`
+
 	GroupStart *float64 `json:"groupStart"`
 	GroupEnd   float64  `json:"groupEnd"`
+}
+
+type cue struct {
+	Start float64 `json:"start"`
+	End   float64 `json:"end"`
+	Text  string  `json:"text"`
+}
+
+func (o order) subtitles() []subtitles.Cue {
+	out := make([]subtitles.Cue, len(o.Cues))
+	for i, c := range o.Cues {
+		out[i] = subtitles.Cue{Start: seconds(c.Start), End: seconds(c.End), Text: c.Text}
+	}
+	return out
 }
 
 type placed struct {
@@ -99,6 +117,39 @@ type report struct {
 	Kids     [][]byte     `json:"kids,omitempty"`
 	Frames   int64        `json:"frames,omitempty"`
 	Timing   *placed      `json:"timing,omitempty"`
+	Rooms    []room       `json:"rooms,omitempty"`
+}
+
+type room struct {
+	Lane     int          `json:"lane"`
+	Full     bool         `json:"full"`
+	Buffered [][2]float64 `json:"buffered"`
+}
+
+func spans(ranges []urlplayer.Range) [][2]float64 {
+	out := make([][2]float64, len(ranges))
+	for i, r := range ranges {
+		out[i] = [2]float64{r.Start.Seconds(), r.End.Seconds()}
+	}
+	return out
+}
+
+func (b *bridge) rooms() []room {
+	b.mu.Lock()
+	f, h := b.feed, b.held
+	b.mu.Unlock()
+	if f == nil {
+		return nil
+	}
+	at := b.r.player.Elapsed()
+	if h != nil {
+		at = h.at
+	}
+	var out []room
+	for lane, r := range f.Trim(at) {
+		out = append(out, room{Lane: lane, Full: r.Full, Buffered: spans(r.Buffered)})
+	}
+	return out
 }
 
 type bridge struct {
@@ -119,6 +170,7 @@ type held struct {
 	feed *urlplayer.Feed
 	at   time.Duration
 	play bool
+	rate float64
 }
 
 func (b *bridge) serve(w http.ResponseWriter, req *http.Request) {
@@ -228,8 +280,10 @@ func (b *bridge) handle(o order, payload []byte) {
 	case "load", "source":
 		b.r.unpictured()
 		b.r.snapshotElements(o.Op)
+		p.Subtitle(nil)
 	case "stop":
 		b.r.snapshotElements(o.Op)
+		p.Subtitle(nil)
 	}
 	if b.fed(o, payload) || b.keyed(o, payload) || b.holding(o) {
 		return
@@ -269,6 +323,10 @@ func (b *bridge) handle(o order, payload []byte) {
 		b.mu.Unlock()
 		b.tell(b.at("seeked"))
 		b.started()
+	case "rate":
+		b.pace(o.Rate)
+	case "subtitles":
+		p.Subtitle(o.subtitles())
 	case "page":
 		b.r.mu.Lock()
 		b.r.url = o.URL
@@ -282,9 +340,13 @@ func (b *bridge) handle(o order, payload []byte) {
 		p.Describe(&md)
 	case "stop":
 		b.mu.Lock()
+		f := b.feed
 		b.playing, b.began, b.feed, b.held = false, false, nil, nil
 		b.mu.Unlock()
 		p.Release()
+		if f != nil {
+			f.Empty()
+		}
 	}
 }
 
@@ -319,7 +381,7 @@ func (b *bridge) fed(o order, payload []byte) bool {
 		first := !b.settled
 		b.settled = true
 		if first {
-			b.held = &held{feed: f, at: seconds(o.Start)}
+			b.held = &held{feed: f, at: seconds(o.Start), rate: 1}
 		}
 		b.mu.Unlock()
 		if first {
@@ -363,12 +425,15 @@ func (b *bridge) fed(o order, payload []byte) bool {
 			Event:    "done",
 			Lane:     o.Lane,
 			Seq:      o.Seq,
-			Buffered: [][2]float64{},
+			Buffered: spans(ranges),
 			Duration: f.Length().Seconds(),
 			Timing:   timing,
+			Rooms:    b.rooms(),
 		}
-		for _, rg := range ranges {
-			r.Buffered = append(r.Buffered, [2]float64{rg.Start.Seconds(), rg.End.Seconds()})
+		for _, rm := range r.Rooms {
+			if rm.Lane == o.Lane {
+				r.Buffered = rm.Buffered
+			}
 		}
 		if err != nil {
 			slog.Info("the cast page appended something unplayable", "lane", o.Lane, "err", err)
@@ -421,6 +486,8 @@ func (b *bridge) holding(o order) bool {
 		h.play = false
 	case "seek":
 		h.at = time.Duration(o.T * float64(time.Second))
+	case "rate":
+		h.rate = o.Rate
 	default:
 		b.mu.Unlock()
 		return false
@@ -446,16 +513,28 @@ func (b *bridge) release(load int) {
 		b.tell(report{Event: "error", Message: err.Error()})
 		return
 	}
+	b.pace(h.rate)
 	if h.play {
 		b.setPlaying(true)
 	}
 }
 
+func (b *bridge) pace(rate float64) {
+	if err := b.r.player.SetRate(rate); err != nil {
+		slog.Debug("the cast page's speed was not taken", "rate", rate, "err", err)
+	}
+}
+
 func (b *bridge) forget() {
 	b.mu.Lock()
+	f := b.feed
 	b.loads++
-	b.settled, b.held = false, nil
+	b.settled, b.held, b.feed = false, nil, nil
+	b.playing, b.began = false, false
 	b.mu.Unlock()
+	if f != nil {
+		f.Empty()
+	}
 }
 
 func (b *bridge) keyed(o order, payload []byte) bool {
@@ -566,7 +645,7 @@ func (b *bridge) started() {
 
 func (b *bridge) at(event string) report {
 	t := b.r.player.Elapsed().Seconds()
-	return report{Event: event, T: &t, Frames: b.r.player.Frames()}
+	return report{Event: event, T: &t, Frames: b.r.player.Frames(), Rooms: b.rooms()}
 }
 
 func (b *bridge) setPlaying(on bool) {

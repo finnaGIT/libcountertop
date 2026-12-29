@@ -33,6 +33,16 @@ type Fast interface {
 	Fast()
 }
 
+// Paced is a source with a speed of its own; 1 is normal.
+type Paced interface {
+	Pace() float64
+}
+
+// Repacer is an output that plays a source again at its Pace after that changed.
+type Repacer interface {
+	Repace(src Source)
+}
+
 type Placer interface {
 	Place() (at time.Duration, ok bool)
 }

@@ -23,6 +23,34 @@ const srt = "\xef\xbb\xbf1\r\n00:00:01,000 --> 00:00:03,500\r\n<i>Xin chào</i>\
 const captured = "1\n00:00:01,768 --> 00:00:05,872\n" +
 	"<font face=\"Monospace\">{\\an7}When I got here, this was\nclearly a CPS situation.</font>\n"
 
+func TestCaptionsNeverStartedHaveNoLine(t *testing.T) {
+	var c Captions
+	for range 2 {
+		if text, _, changes := c.Line("", time.Second); text != "" || changes {
+			t.Fatalf("got %q, changes %v", text, changes)
+		}
+	}
+}
+
+func TestGivenCuesShowUntilNoneAreGiven(t *testing.T) {
+	var c Captions
+	c.Give("video", []Cue{
+		{Start: 2 * time.Second, End: 3 * time.Second, Text: "two"},
+		{Start: time.Second, End: 2 * time.Second, Text: "one"},
+	})
+	if text, until, changes := c.Line("video", 1500*time.Millisecond); text != "one" ||
+		until != 500*time.Millisecond || !changes {
+		t.Errorf("got %q for %v, changes %v", text, until, changes)
+	}
+	if text, _, _ := c.Line("another", 1500*time.Millisecond); text != "" {
+		t.Errorf("another video shows %q", text)
+	}
+	c.Give("video", nil)
+	if text, _, _ := c.Line("video", 1500*time.Millisecond); text != "" {
+		t.Errorf("still shows %q", text)
+	}
+}
+
 func TestParseReadsSRTWithTagsGone(t *testing.T) {
 	cues, err := Parse([]byte(srt), "vie")
 	if err != nil {
