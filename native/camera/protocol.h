@@ -3,13 +3,12 @@
 #define SOCKET_PATH "/dev/socket/" SOCKET_NAME
 
 #define MAGIC 0x4d434e4c
-#define VERSION 7
+#define VERSION 8
 
 #define OPEN_WORDS 13
 #define MODE_CAMERA 0
 #define MODE_CARD 1
 #define CARD_MS 500
-#define NO_TURN 0xffffffffu
 #define TURN_MIRROR 0x100
 #define AVC_PROFILE_BASELINE 0x01
 #define AVC_PROFILE_HIGH 0x08
@@ -20,11 +19,15 @@
 #define FRAME_CONFIG 2
 #define FRAME_SUB 4
 #define FRAME_STILL 8
+#define FRAME_OWN 16
 
 #define ASK_STILL 'S'
 #define ASK_PARAMS 'P'
 #define ASK_KEY 'K'
 #define ASK_WANT 'W'
+#define ASK_OWN 'O'
+#define OWN_WORDS 3
+#define OWN_MOST 2048
 #define WANT_MAIN 1
 #define WANT_SUB 2
 #define STALL_MS 3000

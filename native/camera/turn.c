@@ -1,5 +1,4 @@
 #include "platform.h"
-#if __ANDROID_API__ >= 26
 #include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>
@@ -9,11 +8,9 @@
 #include <EGL/eglext.h>
 #include <GLES2/gl2.h>
 #include <GLES2/gl2ext.h>
-#include <android/hardware_buffer.h>
 #include <android/log.h>
-#include <media/NdkImage.h>
-#include <media/NdkImageReader.h>
 
+#include "intake.h"
 #include "protocol.h"
 #include "turn.h"
 
@@ -21,12 +18,7 @@
 #define logw(...) __android_log_print(ANDROID_LOG_WARN, TAG, __VA_ARGS__)
 
 #define EGL_RECORDABLE 0x3142
-#define CACHE 8
 
-typedef EGLClientBuffer (*client_fn)(const struct AHardwareBuffer *);
-typedef EGLImageKHR (*image_fn)(EGLDisplay, EGLContext, EGLenum, EGLClientBuffer, const EGLint *);
-typedef EGLBoolean (*unimage_fn)(EGLDisplay, EGLImageKHR);
-typedef void (*target_fn)(GLenum, GLeglImageOES);
 typedef EGLBoolean (*when_fn)(EGLDisplay, EGLSurface, EGLnsecsANDROID);
 
 typedef struct {
@@ -36,10 +28,14 @@ typedef struct {
 } output;
 
 typedef struct {
-	AHardwareBuffer *buffer;
-	EGLImageKHR image;
-	GLuint tex;
-} cached;
+	int w, h, orientation, changed;
+	readable *buffer[2];
+	EGLImageKHR image[2];
+	GLuint tex[2], fbo[2];
+	unsigned drawn;
+	GLfloat quad[16];
+	unsigned char *pix;
+} picture;
 
 struct turner {
 	EGLDisplay dpy;
@@ -47,16 +43,15 @@ struct turner {
 	EGLConfig config;
 	output out[2];
 	int outs;
-	AImageReader *reader;
+	int quarters;
+	picture own;
+	intake *in;
 	int wake[2];
 	GLuint prog;
 	GLint pos, uv;
-	cached cache[CACHE];
-	int next;
-	client_fn client;
-	image_fn image;
-	unimage_fn unimage;
-	target_fn target;
+	PFNEGLCREATEIMAGEKHRPROC image;
+	PFNEGLDESTROYIMAGEKHRPROC unimage;
+	PFNGLEGLIMAGETARGETTEXTURE2DOESPROC target;
 	when_fn when;
 };
 
@@ -87,8 +82,8 @@ static GLuint shader(GLenum kind, const char *src) {
 	return s;
 }
 
-static void corner(GLfloat *q, int i, float x, float y, int quarters) {
-	float u = (x + 1) / 2, v = (1 - y) / 2, s, t;
+static void corner(GLfloat *q, int i, float x, float y, float u, float v, int quarters) {
+	float s, t;
 	if (quarters & TURN_MIRROR) u = 1 - u;
 	switch (quarters & 3) {
 	case 1: s = v, t = 1 - u; break;
@@ -111,23 +106,18 @@ static int surface(turner *t, int i, ANativeWindow *win, int w, int h, int quart
 	}
 	o->w = w;
 	o->h = h;
-	corner(o->quad, 0, -1, -1, quarters);
-	corner(o->quad, 1, 1, -1, quarters);
-	corner(o->quad, 2, -1, 1, quarters);
-	corner(o->quad, 3, 1, 1, quarters);
+	for (int c = 0; c < 4; c++) {
+		float u = c & 1, v = !(c & 2);
+		corner(o->quad, c, u * 2 - 1, 1 - v * 2, u, v, quarters);
+	}
 	return 0;
 }
 
-static void arrived(void *ctx, AImageReader *r) {
-	turner *t = ctx;
-	char c = 0;
-	(void)!write(t->wake[1], &c, 1);
-}
-
 turner *turn_open(ANativeWindow *main, int mw, int mh, ANativeWindow *sub, int sw, int sh, int cw, int ch, int quarters,
-	ANativeWindow **camera) {
+	void **camera) {
 	turner *t = calloc(1, sizeof *t);
 	t->wake[0] = t->wake[1] = -1;
+	t->quarters = quarters;
 	if (pipe2(t->wake, O_NONBLOCK | O_CLOEXEC) != 0) goto fail;
 	t->dpy = eglGetDisplay(EGL_DEFAULT_DISPLAY);
 	if (t->dpy == EGL_NO_DISPLAY || !eglInitialize(t->dpy, NULL, NULL)) goto fail;
@@ -139,12 +129,11 @@ turner *turn_open(ANativeWindow *main, int mw, int mh, ANativeWindow *sub, int s
 	t->ctx = eglCreateContext(t->dpy, t->config, EGL_NO_CONTEXT, ctx);
 	if (t->ctx == EGL_NO_CONTEXT) goto fail;
 
-	t->client = (client_fn)eglGetProcAddress("eglGetNativeClientBufferANDROID");
-	t->image = (image_fn)eglGetProcAddress("eglCreateImageKHR");
-	t->unimage = (unimage_fn)eglGetProcAddress("eglDestroyImageKHR");
-	t->target = (target_fn)eglGetProcAddress("glEGLImageTargetTexture2DOES");
+	t->image = (PFNEGLCREATEIMAGEKHRPROC)eglGetProcAddress("eglCreateImageKHR");
+	t->unimage = (PFNEGLDESTROYIMAGEKHRPROC)eglGetProcAddress("eglDestroyImageKHR");
+	t->target = (PFNGLEGLIMAGETARGETTEXTURE2DOESPROC)eglGetProcAddress("glEGLImageTargetTexture2DOES");
 	t->when = (when_fn)eglGetProcAddress("eglPresentationTimeANDROID");
-	if (!t->client || !t->image || !t->unimage || !t->target || !t->when) {
+	if (!t->image || !t->unimage || !t->target || !t->when) {
 		logw("turn: missing EGL extensions");
 		goto fail;
 	}
@@ -164,14 +153,8 @@ turner *turn_open(ANativeWindow *main, int mw, int mh, ANativeWindow *sub, int s
 	t->pos = glGetAttribLocation(t->prog, "pos");
 	t->uv = glGetAttribLocation(t->prog, "uv");
 
-	if (AImageReader_newWithUsage(cw, ch, AIMAGE_FORMAT_PRIVATE, AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE, 6,
-			&t->reader) != AMEDIA_OK ||
-		AImageReader_getWindow(t->reader, camera) != AMEDIA_OK) {
-		logw("turn: image reader %dx%d", cw, ch);
-		goto fail;
-	}
-	AImageReader_ImageListener listen = {.context = t, .onImageAvailable = arrived};
-	if (AImageReader_setImageListener(t->reader, &listen) != AMEDIA_OK) goto fail;
+	t->in = intake_open(t->dpy, cw, ch, t->wake[1], camera);
+	if (!t->in) goto fail;
 	return t;
 fail:
 	logw("turn: setup failed: 0x%x", eglGetError());
@@ -179,30 +162,100 @@ fail:
 	return NULL;
 }
 
-static cached *texture(turner *t, AHardwareBuffer *b) {
-	for (int i = 0; i < CACHE; i++)
-		if (t->cache[i].buffer == b && t->cache[i].image) return &t->cache[i];
-	cached *c = &t->cache[t->next];
-	t->next = (t->next + 1) % CACHE;
-	if (c->image) t->unimage(t->dpy, c->image);
-	if (c->tex) glDeleteTextures(1, &c->tex);
-	memset(c, 0, sizeof *c);
-	EGLint attrs[] = {EGL_IMAGE_PRESERVED_KHR, EGL_TRUE, EGL_NONE};
-	c->image = t->image(t->dpy, EGL_NO_CONTEXT, EGL_NATIVE_BUFFER_ANDROID, t->client(b), attrs);
-	if (c->image == EGL_NO_IMAGE_KHR) {
-		logw("turn: EGL image: 0x%x", eglGetError());
-		c->image = NULL;
-		return NULL;
+static void paint(turner *t, GLuint tex, int w, int h, const GLfloat *quad) {
+	glViewport(0, 0, w, h);
+	glUseProgram(t->prog);
+	glActiveTexture(GL_TEXTURE0);
+	glBindTexture(GL_TEXTURE_EXTERNAL_OES, tex);
+	glVertexAttribPointer(t->pos, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(GLfloat), quad);
+	glVertexAttribPointer(t->uv, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(GLfloat), quad + 2);
+	glEnableVertexAttribArray(t->pos);
+	glEnableVertexAttribArray(t->uv);
+	glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+}
+
+static void own_drop(turner *t) {
+	picture *p = &t->own;
+	for (int i = 0; i < 2; i++) {
+		if (p->image[i]) t->unimage(t->dpy, p->image[i]);
+		readable_close(p->buffer[i]);
+		p->image[i] = NULL;
+		p->buffer[i] = NULL;
 	}
-	glGenTextures(1, &c->tex);
-	glBindTexture(GL_TEXTURE_EXTERNAL_OES, c->tex);
-	glTexParameteri(GL_TEXTURE_EXTERNAL_OES, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-	glTexParameteri(GL_TEXTURE_EXTERNAL_OES, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-	glTexParameteri(GL_TEXTURE_EXTERNAL_OES, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-	glTexParameteri(GL_TEXTURE_EXTERNAL_OES, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-	t->target(GL_TEXTURE_EXTERNAL_OES, (GLeglImageOES)c->image);
-	c->buffer = b;
-	return c;
+	free(p->pix);
+	p->pix = NULL;
+}
+
+static int own_open(turner *t) {
+	picture *p = &t->own;
+	glDeleteFramebuffers(2, p->fbo);
+	glDeleteTextures(2, p->tex);
+	memset(p->fbo, 0, sizeof p->fbo);
+	memset(p->tex, 0, sizeof p->tex);
+	own_drop(t);
+	p->drawn = 0;
+	p->changed = 0;
+	if (!p->w) return 0;
+	p->pix = malloc((size_t)p->w * p->h * 4);
+	if (!p->pix) return -1;
+	glGenTextures(2, p->tex);
+	glGenFramebuffers(2, p->fbo);
+	int bad = 0;
+	EGLint attrs[] = {EGL_IMAGE_PRESERVED_KHR, EGL_TRUE, EGL_NONE};
+	for (int i = 0; i < 2; i++) {
+		p->buffer[i] = readable_open(p->w, p->h);
+		if (!p->buffer[i]) return -1;
+		p->image[i] = t->image(t->dpy, EGL_NO_CONTEXT, EGL_NATIVE_BUFFER_ANDROID, readable_client(p->buffer[i]), attrs);
+		if (!p->image[i]) return -1;
+		glBindTexture(GL_TEXTURE_2D, p->tex[i]);
+		t->target(GL_TEXTURE_2D, (GLeglImageOES)p->image[i]);
+		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+		glBindFramebuffer(GL_FRAMEBUFFER, p->fbo[i]);
+		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, p->tex[i], 0);
+		bad |= glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE;
+	}
+	glBindFramebuffer(GL_FRAMEBUFFER, 0);
+	if (bad) logw("turn: own picture %dx%d: 0x%x", p->w, p->h, glGetError());
+	for (int c = 0; c < 4; c++) {
+		float a = c & 1, b = (c & 2) >> 1, u = a, v = b;
+		switch (p->orientation) {
+		case 1: u = 1 - b, v = a; break;
+		case 2: u = 1 - a, v = 1 - b; break;
+		case 3: u = b, v = 1 - a; break;
+		}
+		corner(p->quad, c, a * 2 - 1, b * 2 - 1, u, v, t->quarters);
+	}
+	return bad ? -1 : 0;
+}
+
+static const unsigned char *own_read(picture *p, readable *b) {
+	int stride = 0;
+	const unsigned char *at = readable_lock(b, &stride);
+	if (!at) return NULL;
+	size_t row = (size_t)p->w * 4;
+	for (int y = 0; y < p->h; y++) memcpy(p->pix + y * row, at + (size_t)y * stride, row);
+	readable_unlock(b);
+	return p->pix;
+}
+
+// The picture read is the one drawn a camera frame earlier.
+static const unsigned char *own_frame(turner *t, GLuint tex) {
+	picture *p = &t->own;
+	if (!p->w && !p->changed) return NULL;
+	if (!eglMakeCurrent(t->dpy, t->out[0].surface, t->out[0].surface, t->ctx)) return NULL;
+	if (p->changed && own_open(t) != 0) {
+		glBindFramebuffer(GL_FRAMEBUFFER, 0);
+		logw("turn: no own picture at %dx%d", p->w, p->h);
+		p->w = p->h = 0;
+	}
+	if (!p->w) return NULL;
+	const unsigned char *got = p->drawn ? own_read(p, p->buffer[(p->drawn - 1) & 1]) : NULL;
+	glBindFramebuffer(GL_FRAMEBUFFER, p->fbo[p->drawn & 1]);
+	paint(t, tex, p->w, p->h, p->quad);
+	glBindFramebuffer(GL_FRAMEBUFFER, 0);
+	glFlush();
+	p->drawn++;
+	return got;
 }
 
 static unsigned char *readback(output *o) {
@@ -228,71 +281,51 @@ static unsigned char *readback(output *o) {
 
 int turn_fd(turner *t) { return t->wake[0]; }
 
-int turn_frame(turner *t, unsigned char **still, int want) {
+void turn_own(turner *t, int w, int h, int orientation) {
+	t->own.w = w;
+	t->own.h = h;
+	t->own.orientation = orientation;
+	t->own.changed = 1;
+}
+
+int turn_frame(turner *t, unsigned char **still, int want, const unsigned char **own) {
 	char drop[64];
-	while (read(t->wake[0], drop, sizeof drop) > 0) {}
-	AImage *img = NULL;
-	if (AImageReader_acquireLatestImage(t->reader, &img) != AMEDIA_OK || !img) return 0;
-	AHardwareBuffer *b = NULL;
+	int came = 0;
+	while (read(t->wake[0], drop, sizeof drop) > 0) came = 1;
+	if (!came || !eglMakeCurrent(t->dpy, t->out[0].surface, t->out[0].surface, t->ctx)) return 0;
+	GLuint tex = 0;
 	int64_t ns = 0;
-	AImage_getTimestamp(img, &ns);
-	if (AImage_getHardwareBuffer(img, &b) == AMEDIA_OK && b) {
+	if (!intake_next(t->in, &tex, &ns)) return 0;
+	if (tex) {
 		for (int i = 0; i < t->outs; i++) {
 			output *o = &t->out[i];
 			int shown = want & (1 << i), read = i == 0 && still && !*still;
 			if (!shown && !read) continue;
 			if (!eglMakeCurrent(t->dpy, o->surface, o->surface, t->ctx)) continue;
-			cached *c = texture(t, b);
-			if (!c) break;
-			glViewport(0, 0, o->w, o->h);
-			glUseProgram(t->prog);
-			glActiveTexture(GL_TEXTURE0);
-			glBindTexture(GL_TEXTURE_EXTERNAL_OES, c->tex);
-			glVertexAttribPointer(t->pos, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(GLfloat), o->quad);
-			glVertexAttribPointer(t->uv, 2, GL_FLOAT, GL_FALSE, 4 * sizeof(GLfloat), o->quad + 2);
-			glEnableVertexAttribArray(t->pos);
-			glEnableVertexAttribArray(t->uv);
-			glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+			paint(t, tex, o->w, o->h, o->quad);
 			if (read) *still = readback(o);
 			if (!shown) continue;
 			t->when(t->dpy, o->surface, ns);
 			eglSwapBuffers(t->dpy, o->surface);
 		}
+		if (own) *own = own_frame(t, tex);
 	}
-	AImage_delete(img);
+	intake_done(t->in);
 	return 1;
 }
 
 void turn_close(turner *t) {
 	if (!t) return;
 	if (t->dpy != EGL_NO_DISPLAY && t->dpy) {
+		intake_close(t->in);
+		own_drop(t);
 		eglMakeCurrent(t->dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
-		for (int i = 0; i < CACHE; i++)
-			if (t->cache[i].image && t->unimage) t->unimage(t->dpy, t->cache[i].image);
 		for (int i = 0; i < 2; i++)
 			if (t->out[i].surface) eglDestroySurface(t->dpy, t->out[i].surface);
 		if (t->ctx) eglDestroyContext(t->dpy, t->ctx);
 	}
-	if (t->reader) AImageReader_delete(t->reader);
 	for (int i = 0; i < 2; i++)
 		if (t->wake[i] >= 0) close(t->wake[i]);
 	free(t);
 }
 
-#else
-#include <stddef.h>
-
-#include "turn.h"
-
-turner *turn_open(ANativeWindow *main, int mw, int mh, ANativeWindow *sub, int sw, int sh, int cw, int ch, int quarters,
-	ANativeWindow **camera) {
-	return NULL;
-}
-
-int turn_frame(turner *t, unsigned char **still, int want) { return 0; }
-
-int turn_fd(turner *t) { return -1; }
-
-void turn_close(turner *t) {}
-
-#endif

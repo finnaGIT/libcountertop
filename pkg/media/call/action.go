@@ -28,7 +28,7 @@ func (c *Calls) Action(peers func() []discovery.Peer, video bool) actions.Action
 			{
 				Name:        "video",
 				Type:        esphome.ArgBool,
-				Description: "A video call when both devices have cameras.",
+				Description: "A video call when the other device can take one.",
 			},
 		},
 		Triggers: triggers,

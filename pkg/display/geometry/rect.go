@@ -18,6 +18,14 @@ func (o Orientation) point(fbW, fbH int, vx, vy float32) (float32, float32) {
 	return vx, vy
 }
 
+// Panel is where a viewed rectangle sits in the panel's own pixels.
+func (o Orientation) Panel(fbW, fbH int, r Rect) Rect {
+	x0, y0 := o.Project(fbW, fbH, r.X, r.Y)
+	x1, y1 := o.Project(fbW, fbH, r.X+r.W-1, r.Y+r.H-1)
+	x, y := min(x0, x1), min(y0, y1)
+	return Rect{X: x, Y: y, W: max(x0, x1) - x + 1, H: max(y0, y1) - y + 1}
+}
+
 func (o Orientation) Place(
 	fbW, fbH int,
 	r Rect,

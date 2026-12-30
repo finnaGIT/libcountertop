@@ -49,14 +49,14 @@ type Transport interface {
 	AskStill() error
 	AskKey() error
 	Want(main, sub bool) error
+	Own(camerafeed.OwnPicture) error
 	SetParams(string) error
 	Close() error
 }
 
 type Snapshot struct {
-	Config     camerafeed.Config
-	Key        string
-	StillExtra time.Duration
+	Config camerafeed.Config
+	Key    string
 }
 type Options struct {
 	Snapshot                   func() Snapshot
@@ -74,6 +74,8 @@ type Hub struct {
 	options Options
 	cur     *Session
 	card    *Session
+	own     camerafeed.OwnPicture
+	owns    chan camerafeed.Frame
 	closed  bool
 }
 type Session struct {
@@ -172,6 +174,7 @@ func (h *Hub) acquire() (*Session, error) {
 		go h.read(s)
 		go h.follow(s)
 		h.tell(s)
+		h.askOwn()
 	}
 	h.cur.users++
 	return h.cur, nil
@@ -279,6 +282,7 @@ func (h *Hub) acquireCard(b Block) (*Session, error) {
 		h.card = s
 		go h.read(s)
 		go h.follow(s)
+		h.askOwn()
 	}
 	h.card.idle.Cancel()
 	h.card.users++
@@ -415,7 +419,7 @@ func (h *Hub) Still(within time.Duration) (Picture, error) {
 	if err != nil {
 		return Picture{}, err
 	}
-	timer := time.NewTimer(max(within+s.snapshot.StillExtra, 0))
+	timer := time.NewTimer(max(within, 0))
 	defer timer.Stop()
 	select {
 	case frame := <-got:
@@ -504,6 +508,13 @@ func (h *Hub) read(s *Session) {
 				}
 			}
 			s.stills = nil
+			h.mu.Unlock()
+			continue
+		}
+		if frame.Own {
+			if h.cur == s {
+				h.showOwn(frame)
+			}
 			h.mu.Unlock()
 			continue
 		}

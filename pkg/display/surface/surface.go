@@ -322,9 +322,30 @@ func (c *Client) Create(id uint32, x, y, w, h, z int, flags uint32) (*Layer, err
 	return l, nil
 }
 
+// Fill replaces a layer's whole picture with tightly packed RGBA.
+func (c *Client) Fill(id uint32, rgba []byte) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	l := c.layers[id]
+	if l == nil {
+		return fmt.Errorf("surface: layer %d is gone", id)
+	}
+	if len(rgba) != l.W*l.H*4 {
+		return fmt.Errorf("surface: %d bytes for a %dx%d layer", len(rgba), l.W, l.H)
+	}
+	for y := range l.H {
+		copy(l.Pixels[y*l.Stride:], rgba[y*l.W*4:(y+1)*l.W*4])
+	}
+	return c.frame(id, 0, []Rect{{W: l.W, H: l.H}})
+}
+
 func (c *Client) Frame(id, seq uint32, rects []Rect) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	return c.frame(id, seq, rects)
+}
+
+func (c *Client) frame(id, seq uint32, rects []Rect) error {
 	words := make([]uint32, 0, 3+4*len(rects))
 	words = append(words, id, seq, uint32(len(rects)))
 	for _, r := range rects {

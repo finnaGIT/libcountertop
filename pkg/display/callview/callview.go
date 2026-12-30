@@ -58,13 +58,13 @@ func (st *Stage) Hold() func() { return st.shell.Hold(&st.talk).Release }
 func (st *Stage) Redraw() { st.shell.Redraw() }
 
 type Options struct {
-	UI    *widgets.UI
-	Shell *shell.Shell
-	Calls *call.Calls
-	Peers Peers
-	Voice volume.Channel
-	Video bool
-	Muted func() bool
+	UI     *widgets.UI
+	Shell  *shell.Shell
+	Calls  *call.Calls
+	Peers  Peers
+	Voice  volume.Channel
+	Camera bool
+	Muted  func() bool
 
 	Broadcast *broadcast.Broadcaster
 }

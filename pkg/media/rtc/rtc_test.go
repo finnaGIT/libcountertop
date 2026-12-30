@@ -266,6 +266,41 @@ func TestLinkCarriesVideo(t *testing.T) {
 	}
 }
 
+func TestADeviceWithoutACameraCanCallForVideo(t *testing.T) {
+	screen := &wall{}
+	clock, err := New(Media{Audio: &tone{freq: 440}, Screen: screen}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer clock.Close()
+	display, err := New(Media{Audio: &tone{freq: 660}, Camera: &film{}, Screen: &wall{}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer display.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	offer, err := clock.Offer(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer, err := display.Accept(ctx, offer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := clock.Answered(answer); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(8 * time.Second)
+	for time.Now().Before(deadline) && len(screen.frames()) < 15 {
+		time.Sleep(100 * time.Millisecond)
+	}
+	if got := len(screen.frames()); got < 15 {
+		t.Fatalf("the clock showed %d frames", got)
+	}
+}
+
 func TestCameraOffStopsVideoUntilAKeyframe(t *testing.T) {
 	a, err := New(Media{Audio: &tone{freq: 440}, Camera: &film{}}, nil)
 	if err != nil {

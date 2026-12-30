@@ -86,13 +86,12 @@ func (cv *View) callBody(w *gogui.Window) gogui.View {
 				Padding: gogui.NoPadding,
 				HAlign:  gogui.HAlignCenter,
 				VAlign:  gogui.VAlignMiddle,
-				Color:   t.ColorBackground,
 				Content: []gogui.View{
 					mark(
 						"call-remote-camera",
 						"cameraoff",
-						t.ColorTextSecondary,
-						t.ColorBackground,
+						gogui.RGB(170, 170, 170),
+						gogui.RGB(0, 0, 0),
 						float32(min(l.Remote.W, l.Remote.H))*0.25,
 					),
 				},
@@ -124,7 +123,7 @@ func (cv *View) callBody(w *gogui.Window) gogui.View {
 				),
 			)
 		}
-		if c.CameraOff {
+		if c.CameraOff && cv.o.Camera {
 			layers = append(layers, widgets.Placed(rect(l.Self), gogui.Column(gogui.ContainerCfg{
 				Sizing:  gogui.FillFill,
 				Padding: gogui.NoPadding,
@@ -297,7 +296,7 @@ func (cv *View) callButtons(vw int, c call.Call) gogui.View {
 				func(gogui.EventCtx) { calls.Mute(!c.Muted) },
 			),
 		}
-		if c.Video {
+		if c.Video && cv.o.Camera {
 			camera, state := say.T("call.camera.off"), style.Partial
 			if c.CameraOff {
 				camera, state = say.T("call.camera.on"), style.Chosen

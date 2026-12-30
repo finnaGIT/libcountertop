@@ -18,6 +18,7 @@ type fakeTransport struct {
 	once   sync.Once
 	asks   chan struct{}
 	wants  chan [2]bool
+	own    atomic.Pointer[camerafeed.OwnPicture]
 }
 
 func fakeStream() *fakeTransport {
@@ -43,6 +44,10 @@ func (f *fakeTransport) Want(main, sub bool) error {
 	return nil
 }
 func (f *fakeTransport) SetParams(string) error { return nil }
+func (f *fakeTransport) Own(p camerafeed.OwnPicture) error {
+	f.own.Store(&p)
+	return nil
+}
 
 func (f *fakeTransport) Close() error { f.once.Do(func() { close(f.closed) }); return nil }
 func newFakeHub(t *testing.T, linger time.Duration) (*Hub, **fakeTransport, *atomic.Int32) {

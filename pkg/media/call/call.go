@@ -431,6 +431,7 @@ func (c *Calls) media(s *session) (rtc.Media, Size) {
 	m.Screen, m.Camera = pic, cam
 	c.mu.Lock()
 	s.pic = pic
+	s.CameraOff = s.CameraOff || cam == nil
 	own := s.own
 	c.mu.Unlock()
 	return m, own

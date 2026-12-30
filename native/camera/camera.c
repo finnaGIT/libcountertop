@@ -20,10 +20,10 @@
 #include <media/NdkMediaFormat.h>
 
 #include "cam2.h"
+#include "intake.h"
 #include "protocol.h"
 #include "turn.h"
 #if __ANDROID_API__ < 26
-#include "still.h"
 extern int codec_input(void *codec, void **gbp) __asm__("_ZN7android10MediaCodec18createInputSurfaceEPNS_2spINS_22IGraphicBufferProducerEEE");
 extern int codec_idr(void *codec) __asm__("_ZN7android10MediaCodec15requestIDRFrameEv");
 #endif
@@ -36,10 +36,10 @@ extern int codec_idr(void *codec) __asm__("_ZN7android10MediaCodec15requestIDRFr
 #define COLOR_FORMAT_YUV420SP 21
 #define COLOR_FORMAT_YUV420P 19
 #define CARD_FPS 2
+#define DRAIN_US 5000
 #define AVC_LEVEL_31 0x200
 #define AVC_LEVEL_5 0x4000
 #define USER_SWITCHED 1
-#define VIDEO_BUFFER_QUEUE 2
 #define MAIN 0
 #define SUB 1
 
@@ -56,10 +56,6 @@ extern int cam_set_params(void *cam, const void *params) __asm__("_ZN7android6Ca
 extern int cam_target(void *cam, const void *gbp) __asm__("_ZN7android6Camera16setPreviewTargetERKNS_2spINS_22IGraphicBufferProducerEEE");
 extern int cam_start(void *cam) __asm__("_ZN7android6Camera12startPreviewEv");
 extern void cam_stop(void *cam) __asm__("_ZN7android6Camera11stopPreviewEv");
-extern int cam_video_mode(void *cam, int mode) __asm__("_ZN7android6Camera18setVideoBufferModeEi");
-extern int cam_video_target(void *cam, const void *gbp) __asm__("_ZN7android6Camera14setVideoTargetERKNS_2spINS_22IGraphicBufferProducerEEE");
-extern int cam_record(void *cam) __asm__("_ZN7android6Camera14startRecordingEv");
-extern void cam_unrecord(void *cam) __asm__("_ZN7android6Camera13stopRecordingEv");
 extern void cam_disconnect(void *cam) __asm__("_ZN7android10CameraBaseINS_6CameraENS_12CameraTraitsIS1_EEE10disconnectEv");
 extern void surface_gbp(void **sret, const void *surface) __asm__("_ZNK7android7Surface25getIGraphicBufferProducerEv");
 
@@ -68,17 +64,15 @@ typedef struct {
 	ANativeWindow *win[2];
 #if __ANDROID_API__ < 26
  void *gbp[2];
- uint8_t *csd;
- size_t csdn;
 #endif
 	void *cam;
 	cam2 *c2;
-	int recording;
 	int resting;
 	uint32_t w, h;
 	uint32_t profile;
 	int still;
 	int want;
+	uint32_t own[OWN_WORDS];
 	uint8_t *card[2];
 	uint32_t cw[2], ch[2];
 	char *extra;
@@ -191,43 +185,13 @@ static void sizes(const char *params) {
 	for (size_t at = 0; at < n; at += 900) logi("params %zu: %.900s", at / 900, params + at);
 }
 
-#if __ANDROID_API__ < 26
-typedef struct {
-	session *s;
-	volatile int stop;
-} discard;
-
-static void *discarding(void *arg) {
-	discard *d = arg;
-	while (!d->stop) {
-		for (int i = 0; i < 2; i++) {
-			if (!d->s->codec[i]) continue;
-			AMediaCodecBufferInfo info;
-			ssize_t at = AMediaCodec_dequeueOutputBuffer(d->s->codec[i], &info, 10000);
-			if (at >= 0) AMediaCodec_releaseOutputBuffer(d->s->codec[i], at, false);
-		}
-	}
-	return NULL;
-}
-
-#endif
-
 static void close_session(session *s) {
 	cam2_close(s->c2);
 	s->c2 = NULL;
 	if (s->cam) {
-#if __ANDROID_API__ < 26
- discard d = {s, 0};
- pthread_t t;
- int draining = pthread_create(&t, NULL, discarding, &d) == 0;
-#endif
-		if (s->recording) cam_unrecord(s->cam);
 		cam_stop(s->cam);
 		cam_disconnect(s->cam);
 		s->cam = NULL;
-#if __ANDROID_API__ < 26
- if (draining) { d.stop = 1; pthread_join(t, NULL); }
-#endif
 	}
 	turn_close(s->turn);
 	s->turn = NULL;
@@ -246,12 +210,14 @@ static void close_session(session *s) {
 	}
 }
 
+#if __ANDROID_API__ >= 26
 static int producer(ANativeWindow *win, void **gbp) {
 	// ANativeWindow sits after RefBase, Surface's primary base.
 	*gbp = NULL;
 	surface_gbp(gbp, (char *)win - 2 * sizeof(void *));
 	return *gbp ? 0 : -1;
 }
+#endif
 
 static int open_encoder(session *s, int at, uint32_t w, uint32_t h, uint32_t fps, uint32_t bitrate, uint32_t keyframe,
 	int32_t color) {
@@ -286,19 +252,15 @@ static int open_encoder(session *s, int at, uint32_t w, uint32_t h, uint32_t fps
 }
 
 static int open_camera(session *s, uint32_t w, uint32_t h, uint32_t fps, uint32_t sw, uint32_t sh, uint32_t quarters) {
-	ANativeWindow *target = s->win[MAIN];
+	uint32_t cw = (quarters & 1) ? h : w, ch = (quarters & 1) ? w : h;
+	void *drawn = NULL;
 #if __ANDROID_API__ < 26
- if (quarters != NO_TURN && !target) { logw("turning needs the encoder as a window"); return ERR_CAMERA; }
+	for (int i = 0; i < 2; i++)
+		if (s->gbp[i]) s->win[i] = producer_window(s->gbp[i]);
 #endif
-	if (quarters != NO_TURN) {
-		uint32_t cw = (quarters & 1) ? h : w, ch = (quarters & 1) ? w : h;
-		s->turn = turn_open(s->win[MAIN], (int)w, (int)h, sw ? s->win[SUB] : NULL, (int)sw, (int)sh, (int)cw, (int)ch,
-			(int)quarters, &target);
-		if (!s->turn) return ERR_CAMERA;
-		w = cw;
-		h = ch;
-		sw = sh = 0;
-	}
+	s->turn = turn_open(s->win[MAIN], (int)w, (int)h, sw ? s->win[SUB] : NULL, (int)sw, (int)sh, (int)cw, (int)ch,
+		(int)quarters, &drawn);
+	if (!s->turn) return ERR_CAMERA;
 	void *svc = NULL;
 	cam_service(&svc);
 	if (!svc) return ERR_CAMERA;
@@ -307,9 +269,9 @@ static int open_camera(session *s, uint32_t w, uint32_t h, uint32_t fps, uint32_
 	int status[8] = {0};
 	cam_event(status, svc, USER_SWITCHED, vec);
 
-	if (target && cam2_present()) {
-		ANativeWindow *outs[2] = {target, s->win[SUB]};
-		s->c2 = cam2_open(outs, sw ? 2 : 1, s->extra);
+	if (cam2_present()) {
+		ANativeWindow *out = drawn;
+		s->c2 = cam2_open(&out, 1, s->extra);
 		return s->c2 ? OK : ERR_CAMERA;
 	}
 
@@ -328,17 +290,8 @@ static int open_camera(session *s, uint32_t w, uint32_t h, uint32_t fps, uint32_
 	if (was && (was == (const char *)got || was[-1] == ';'))
 		sscanf(was + strlen("preview-fps-range="), "%31[0-9,]", s->range);
 	char size[32];
-	snprintf(size, sizeof size, "%ux%u", w, h);
+	snprintf(size, sizeof size, "%ux%u", cw, ch);
 	char *c = with(got ? (const char *)got : "", "preview-size=", size);
-	if (sw) {
-		char video[32];
-		snprintf(video, sizeof video, "%ux%u", sw, sh);
-		char *d = with(c, "video-size=", video);
-		char *e = with(d, "recording-hint=", "true");
-		free(c);
-		free(d);
-		c = e;
-	}
 	if (s->extra && *s->extra) {
 		char *x = camera1(s, s->extra);
 		char *e = merged(c, x);
@@ -351,37 +304,16 @@ static int open_camera(session *s, uint32_t w, uint32_t h, uint32_t fps, uint32_
 	int r = cam_set_params(s->cam, &params);
 	free(c);
 	if (r != 0) {
-		logw("setParameters %ux%u@%u sub %ux%u extra %s: %d", w, h, fps, sw, sh, s->extra ? s->extra : "", r);
+		logw("setParameters %ux%u@%u extra %s: %d", cw, ch, fps, s->extra ? s->extra : "", r);
 		return ERR_ARGS;
 	}
 
-	void *gbp = NULL;
-#if __ANDROID_API__ < 26
- gbp = s->gbp[MAIN];
+	void *gbp = drawn;
+#if __ANDROID_API__ >= 26
+	if (producer(drawn, &gbp) != 0) return ERR_CAMERA;
 #endif
- if ((!gbp && producer(target, &gbp) != 0) || cam_target(s->cam, &gbp) != 0) return ERR_CAMERA;
-	if (sw) {
-		void *sub = NULL;
-#if __ANDROID_API__ < 26
- sub = s->gbp[SUB];
-#endif
-		if ((r = cam_video_mode(s->cam, VIDEO_BUFFER_QUEUE)) != 0) {
-			logw("video buffer queue mode: %d", r);
-			return ERR_CAMERA;
-		}
-		if ((!sub && producer(s->win[SUB], &sub) != 0) || (r = cam_video_target(s->cam, &sub)) != 0) {
-			logw("video target: %d", r);
-			return ERR_CAMERA;
-		}
-	}
+	if (cam_target(s->cam, &gbp) != 0) return ERR_CAMERA;
 	if (cam_start(s->cam) != 0) return ERR_CAMERA;
-	if (sw) {
-		if ((r = cam_record(s->cam)) != 0) {
-			logw("startRecording: %d", r);
-			return ERR_CAMERA;
-		}
-		s->recording = 1;
-	}
 	return OK;
 }
 
@@ -441,6 +373,14 @@ static int gone(int conn, session *s) {
 		if (gained) request_key(s);
 		return 0;
 	}
+	if (c == ASK_OWN) {
+		uint32_t own[OWN_WORDS];
+		if (read_full(conn, own, sizeof own) < 0 || own[0] > OWN_MOST || own[1] > OWN_MOST || !own[0] != !own[1] || own[2] > 3)
+			return 1;
+		memcpy(s->own, own, sizeof own);
+		if (s->turn) turn_own(s->turn, (int)own[0], (int)own[1], (int)own[2]);
+		return 0;
+	}
 	if (c == ASK_STILL) s->still = 1;
 	if (c == ASK_KEY) request_key(s);
 	return 0;
@@ -455,6 +395,13 @@ static int send_still(int conn, session *s, unsigned char *rgba) {
 	int err = send_all(conn, iov, rgba ? 2 : 1, sizeof head + n);
 	free(rgba);
 	return err;
+}
+
+static int send_own(int conn, session *s, const unsigned char *rgba) {
+	size_t n = (size_t)s->own[0] * s->own[1] * 4;
+	uint32_t head[FRAME_WORDS] = {(uint32_t)n, FRAME_OWN, s->own[0], s->own[1]};
+	struct iovec iov[2] = {{head, sizeof head}, {(void *)rgba, n}};
+	return send_all(conn, iov, 2, sizeof head + n);
 }
 
 static int drain(int conn, session *s, int at, int64_t wait, uint64_t *frames) {
@@ -474,20 +421,6 @@ static int drain(int conn, session *s, int at, int64_t wait, uint64_t *frames) {
 		struct iovec iov[2] = {{head, sizeof head}, {buf + info.offset, (size_t)info.size}};
 		err = send_all(conn, iov, 2, sizeof head + (size_t)info.size);
 		frames[at]++;
-#if __ANDROID_API__ < 26
-		if (at == MAIN && (flags & FRAME_CONFIG)) {
-			free(s->csd);
-			s->csd = malloc((size_t)info.size);
-			memcpy(s->csd, buf + info.offset, (size_t)info.size);
-			s->csdn = (size_t)info.size;
-		} else if (at == MAIN && (flags & FRAME_KEY) && s->still && !s->turn && !err) {
-			unsigned char *rgba = s->csd ? still_decode(s->csd, s->csdn, buf + info.offset, (size_t)info.size,
-							       (int)s->w, (int)s->h)
-						     : NULL;
-			err = send_still(conn, s, rgba);
-		}
-#endif
-
 	}
 	AMediaCodec_releaseOutputBuffer(s->codec[at], i, false);
 	return err;
@@ -522,42 +455,36 @@ static int rest(session *s, int resting) {
 
 static void stream(int conn, session *s) {
 	uint64_t frames[2] = {0, 0};
-	int64_t wait = s->codec[SUB] ? 10000 : 100000;
-	if (s->turn) wait = 5000;
 	int64_t last = now_ms();
 	int stale = 0;
 	while (!gone(conn, s)) {
-		if (s->turn) {
-			int resting = (s->c2 || (s->cam && !s->recording)) && !s->want && !s->still;
-			if (rest(s, resting)) {
-				logi("camera %s", resting ? "rests" : "resumes");
-				if (!resting) {
-					last = now_ms();
-					stale = 1;
-				}
-			}
-			if (!s->want && idle(conn, s, frames, resting)) break;
-			if (resting) continue;
-			unsigned char *still = NULL;
-			int got = turn_frame(s->turn, s->still && !stale ? &still : NULL, stale ? 0 : s->want);
-			if (got && stale) {
-				stale = 0;
+		int resting = !s->want && !s->still && !s->own[0];
+		if (rest(s, resting)) {
+			logi("camera %s", resting ? "rests" : "resumes");
+			if (!resting) {
 				last = now_ms();
-				continue;
+				stale = 1;
 			}
-			if (got) last = now_ms();
-			else if (now_ms() - last > STALL_MS) {
-				logw("no camera frame in %d ms", STALL_MS);
-				break;
-			}
-			if (got && s->still && send_still(conn, s, still)) break;
-			if (!s->want) continue;
 		}
-#if __ANDROID_API__ >= 26
- else if (s->still && send_still(conn, s, NULL)) { break; }
-#endif
-		if ((s->want & WANT_MAIN) && drain(conn, s, MAIN, wait, frames)) break;
-		if (s->codec[SUB] && (s->want & WANT_SUB) && drain(conn, s, SUB, wait, frames)) break;
+		if (!s->want && idle(conn, s, frames, resting)) break;
+		if (resting) continue;
+		unsigned char *still = NULL;
+		const unsigned char *own = NULL;
+		int got = turn_frame(s->turn, s->still && !stale ? &still : NULL, stale ? 0 : s->want, stale ? NULL : &own);
+		if (got && stale) {
+			stale = 0;
+			last = now_ms();
+			continue;
+		}
+		if (got) last = now_ms();
+		else if (now_ms() - last > STALL_MS) {
+			logw("no camera frame in %d ms", STALL_MS);
+			break;
+		}
+		if (got && s->still && send_still(conn, s, still)) break;
+		if (own && send_own(conn, s, own)) break;
+		if ((s->want & WANT_MAIN) && drain(conn, s, MAIN, DRAIN_US, frames)) break;
+		if (s->codec[SUB] && (s->want & WANT_SUB) && drain(conn, s, SUB, DRAIN_US, frames)) break;
 	}
 	logi("client gone after %llu main and %llu sub frames", (unsigned long long)frames[MAIN],
 		(unsigned long long)frames[SUB]);
@@ -647,9 +574,6 @@ static void serve(int conn) {
 		s.extra = calloc(1, n + 1);
 		if (read_full(conn, s.extra, n) < 0) {
 			free(s.extra);
-#if __ANDROID_API__ < 26
- free(s.csd);
-#endif
 			return;
 		}
 	}
@@ -684,7 +608,7 @@ static void serve(int conn) {
 		card_stream(conn, &s);
 	} else if (st == OK && s.codec[MAIN]) {
 		logi("streaming %ux%u@%u at %u bps, sub %ux%u at %u bps, turn %d", w, h, fps, bitrate, sw, sh, sbitrate,
-			quarters == NO_TURN ? -1 : (int)quarters);
+			(int)quarters);
 		stream(conn, &s);
 	} else if (st != OK) {
 		logw("open %ux%u@%u failed: %u", w, h, fps, st);
@@ -692,9 +616,6 @@ static void serve(int conn) {
 	close_session(&s);
 	if (locked) pthread_mutex_unlock(&camera_mu);
 	free(s.extra);
-#if __ANDROID_API__ < 26
- free(s.csd);
-#endif
 }
 
 static void *serving(void *arg) {

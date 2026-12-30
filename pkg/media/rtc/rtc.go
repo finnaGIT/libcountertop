@@ -165,10 +165,16 @@ func api() (*webrtc.API, error) {
 	); err != nil {
 		return nil, err
 	}
+	n, err := newNetwork()
+	if err != nil {
+		return nil, err
+	}
+	se := settings()
+	se.SetNet(n)
 	return webrtc.NewAPI(
 		webrtc.WithMediaEngine(m),
 		webrtc.WithInterceptorRegistry(reg),
-		webrtc.WithSettingEngine(settings()),
+		webrtc.WithSettingEngine(se),
 	), nil
 }
 

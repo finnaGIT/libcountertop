@@ -24,15 +24,12 @@ const (
 	Wait        = 2 * time.Second
 	Settle      = 2 * time.Second
 	reviveEvery = 30 * time.Second
-	noTurn      = -1
 )
 
 type Options struct {
 	Vendor  Vendor
 	Streams Streams
 	Mirror  bool
-
-	StillOnKeyframe bool
 
 	Turn    func() int
 	Open    func(camerafeed.Config) (session.Transport, error)
@@ -71,7 +68,7 @@ func New(o Options) *Camera {
 		Recover:  c.revive,
 		Wait:     Wait,
 		Settle:   Settle,
-		Keep:     o.Turn != nil,
+		Keep:     true,
 	})
 	return c
 }
@@ -88,7 +85,7 @@ func (c *Camera) blocked() session.Block {
 
 func (c *Camera) turn() int {
 	if c.options.Turn == nil {
-		return noTurn
+		return 0
 	}
 	return c.options.Turn()
 }
@@ -101,7 +98,7 @@ func (c *Camera) sizesFor(q int) []session.Size {
 		sw, sh := subFor(k)
 		out = append(out, session.Size{Width: sw, Height: sh})
 	}
-	if q >= 0 && q%2 == 1 {
+	if q%2 == 1 {
 		for i := range out {
 			out[i].Width, out[i].Height = out[i].Height, out[i].Width
 		}
@@ -129,11 +126,7 @@ func (c *Camera) snapshot() session.Snapshot {
 		cfg.SubHeight = sizes[1].Height
 		cfg.SubBitrate = bitrateFor(k, sizes[1].Width, sizes[1].Height)
 	}
-	s := session.Snapshot{Config: cfg, Key: fmt.Sprintf("%d:%s", q, shapeOf(k))}
-	if c.options.StillOnKeyframe {
-		s.StillExtra = time.Duration(k.Keyframe) * time.Second
-	}
-	return s
+	return session.Snapshot{Config: cfg, Key: fmt.Sprintf("%d:%s", q, shapeOf(k))}
 }
 
 func (c *Camera) Start(context.Context) error {

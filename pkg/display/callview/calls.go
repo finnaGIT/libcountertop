@@ -44,7 +44,7 @@ func (cv *View) actions(p peer.Peer) []peerboard.Action {
 	return out
 }
 
-func (cv *View) video(p peer.Peer) bool { return p.Video() && cv.o.Video }
+func (cv *View) video(p peer.Peer) bool { return p.Video() && cv.o.Calls.Video() }
 
 func (cv *View) dial(p peer.Peer, video bool) {
 	if err := cv.o.Calls.Start(p, video); err != nil {

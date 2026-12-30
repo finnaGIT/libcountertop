@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"sync"
 	"time"
 
 	"github.com/ygelfand/libcountertop/pkg/media/h264"
@@ -13,7 +14,7 @@ import (
 
 const (
 	magic   = 0x4d434e4c
-	version = 7
+	version = 8
 
 	modeCamera = 0
 	modeCard   = 1
@@ -22,17 +23,18 @@ const (
 	frameConfig = 2
 	frameSub    = 4
 	frameStill  = 8
+	frameOwn    = 16
 
 	askStill  = 'S'
 	askParams = 'P'
 	askKey    = 'K'
 	askWant   = 'W'
+	askOwn    = 'O'
 	wantMain  = 1
 	wantSub   = 2
 	maxParams = 4096
 
 	maxFrame   = 16 << 20
-	noTurn     = 0xffffffff
 	turnMirror = 0x100
 )
 
@@ -74,12 +76,26 @@ type Frame struct {
 	Sub    bool
 
 	Still         bool
+	Own           bool
 	Width, Height int
+
+	pool *sync.Pool
 }
 
+// Release hands an own picture's memory back for the next one; its Data must not be used afterwards.
+func (f Frame) Release() {
+	if f.pool != nil {
+		f.pool.Put(&f.Data)
+	}
+}
+
+// OwnPicture is the size in panel pixels and the clockwise quarter turns of the panel; the zero value asks for none.
+type OwnPicture struct{ Width, Height, Quarters int }
+
 type Stream struct {
-	c   net.Conn
-	cfg Config
+	c    net.Conn
+	cfg  Config
+	pool sync.Pool
 }
 
 func Open(socket string, cfg Config) (*Stream, error) {
@@ -172,9 +188,6 @@ func Open(socket string, cfg Config) (*Stream, error) {
 func (s *Stream) Config() Config { return s.cfg }
 
 func turnWord(q int, mirror bool) uint32 {
-	if q < 0 {
-		return noTurn
-	}
 	w := uint32(q & 3)
 	if mirror {
 		w |= turnMirror
@@ -198,12 +211,23 @@ func (s *Stream) Next(within time.Duration) (Frame, error) {
 	if size > maxFrame {
 		return Frame{}, fmt.Errorf("mtkcamera: a %d byte frame", size)
 	}
-	data := make([]byte, size)
+	own := head[1]&frameOwn != 0
+	data := s.room(int(size), own)
 	if _, err := io.ReadFull(s.c, data); err != nil {
 		return Frame{}, err
 	}
-	if head[1]&frameStill != 0 {
-		return Frame{Data: data, Still: true, Width: int(head[2]), Height: int(head[3])}, nil
+	if head[1]&(frameStill|frameOwn) != 0 {
+		f := Frame{
+			Data:   data,
+			Still:  head[1]&frameStill != 0,
+			Own:    own,
+			Width:  int(head[2]),
+			Height: int(head[3]),
+		}
+		if own {
+			f.pool = &s.pool
+		}
+		return f, nil
 	}
 	pts := uint64(head[2]) | uint64(head[3])<<32
 	return Frame{
@@ -213,6 +237,15 @@ func (s *Stream) Next(within time.Duration) (Frame, error) {
 		Config: head[1]&frameConfig != 0,
 		Sub:    head[1]&frameSub != 0,
 	}, nil
+}
+
+func (s *Stream) room(size int, own bool) []byte {
+	if own {
+		if b, ok := s.pool.Get().(*[]byte); ok && cap(*b) >= size {
+			return (*b)[:size]
+		}
+	}
+	return make([]byte, size)
 }
 
 const idrScan = 4096
@@ -248,6 +281,15 @@ func (s *Stream) Want(main, sub bool) error {
 		mask |= wantSub
 	}
 	_, err := s.c.Write([]byte{askWant, mask})
+	return err
+}
+
+func (s *Stream) Own(p OwnPicture) error {
+	msg := []byte{askOwn}
+	for _, v := range []int{p.Width, p.Height, p.Quarters} {
+		msg = binary.LittleEndian.AppendUint32(msg, uint32(v))
+	}
+	_, err := s.c.Write(msg)
 	return err
 }
 

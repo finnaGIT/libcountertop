@@ -312,7 +312,7 @@ type pictures struct {
 	mu      sync.Mutex
 	shown   call.Shown
 	remote  *layer
-	self    *layer
+	self    *own
 	stop    func()
 }
 
@@ -336,8 +336,8 @@ func (v *Video) Start(f call.Feed) (call.Picture, rtc.Camera) {
 		p.mu.Lock()
 		p.shown.Own = own
 		p.mu.Unlock()
-		p.see(ctx, camera{source: v.o.Camera, at: at, sized: f.Sized}, own, f.Shown.SelfOn)
-		sending = camera{source: v.o.Camera, at: at}
+		p.draw(v.o.Camera, own, f.Shown.SelfOn)
+		sending = camera{source: v.o.Camera, at: at, sized: f.Sized}
 	}
 	p.workers.Add(1)
 	safe.Go("call video turn", func() { defer p.workers.Done(); p.follow(ctx) })
@@ -350,35 +350,16 @@ func (p *pictures) layout(vw, vh int) Layout {
 	return Arrange(vw, vh, p.shown.Remote, p.shown.Own)
 }
 
-func (p *pictures) see(ctx context.Context, cam camera, own Size, visible bool) {
-	p.self = &layer{
-		display: p.display,
-		codec:   surface.AVC,
-		id:      selfLayer,
-		z:       selfZ,
-		size:    own,
-		hidden:  !visible,
-		box:     func(vw, vh int) display.Rect { return p.layout(vw, vh).Self },
+func (p *pictures) draw(cam *Camera, size Size, visible bool) {
+	o := &own{
+		display:  p.display,
+		sessions: cam.sessions,
+		id:       selfLayer,
+		z:        selfZ,
+		box:      func(vw, vh int) display.Rect { return p.layout(vw, vh).Self },
 	}
-	self := p.self
-	frames, release := cam.Frames()
-	cancel := p.stop
-	p.stop = func() { cancel(); release() }
-	p.workers.Add(1)
-	safe.Go("call self view", func() {
-		defer p.workers.Done()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case f, ok := <-frames:
-				if !ok {
-					return
-				}
-				self.Show(f)
-			}
-		}
-	})
+	p.self = o
+	o.update(size, !visible)
 }
 
 func (p *pictures) follow(ctx context.Context) {
@@ -400,7 +381,9 @@ func (p *pictures) follow(ctx context.Context) {
 
 func (p *pictures) replace() {
 	p.remote.reorient()
-	p.self.reorient()
+	if p.self != nil {
+		p.self.reorient()
+	}
 }
 
 func (p *pictures) Show(f rtc.Frame) { p.remote.Show(f) }
@@ -410,11 +393,17 @@ func (p *pictures) Update(sh call.Shown) {
 	p.shown = sh
 	p.mu.Unlock()
 	p.remote.update(sh.Remote, !sh.RemoteOn)
-	p.self.update(sh.Own, !sh.SelfOn)
+	if p.self != nil {
+		p.self.update(sh.Own, !sh.SelfOn)
+	}
 }
 
 func (p *pictures) Stats() (remote, self call.LayerStats) {
-	return p.remote.stats(), p.self.stats()
+	remote = p.remote.stats()
+	if p.self != nil {
+		self = p.self.stats()
+	}
+	return remote, self
 }
 
 func (p *pictures) Close() {

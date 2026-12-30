@@ -3,7 +3,6 @@ package live
 import (
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/ygelfand/libcountertop/pkg/settings/schema"
 )
@@ -95,7 +94,7 @@ func TestWithoutSubWidthsThereIsNoSubStream(t *testing.T) {
 	if got := c.Served(); len(got) != 1 || got[0] != 0 {
 		t.Errorf("serves %v, want only the main stream", got)
 	}
-	if snap := c.snapshot(); snap.Config.SubWidth != 0 || snap.Config.Turn != noTurn {
+	if snap := c.snapshot(); snap.Config.SubWidth != 0 || snap.Config.Turn != 0 {
 		t.Errorf("snapshot %+v", snap.Config)
 	}
 }
@@ -121,21 +120,6 @@ func TestASubStreamFollowsTheMainShape(t *testing.T) {
 	}
 	if snap.Config.SubWidth != 480 || snap.Config.SubHeight != 640 {
 		t.Errorf("the sub stream is %dx%d", snap.Config.SubWidth, snap.Config.SubHeight)
-	}
-}
-
-func TestStillsWaitForAKeyframeWhenTheHelperNeedsOne(t *testing.T) {
-	var s store
-	o := Options{
-		Vendor:  levelled,
-		Streams: Streams{Main: []string{"1280x720"}, MainDefault: "1280x720"},
-	}
-	if extra := s.camera(o).snapshot().StillExtra; extra != 0 {
-		t.Errorf("waits %s more without being asked", extra)
-	}
-	o.StillOnKeyframe = true
-	if extra := s.camera(o).snapshot().StillExtra; extra != Keyframe*time.Second {
-		t.Errorf("waits %s more, want a keyframe interval", extra)
 	}
 }
 

@@ -11,10 +11,9 @@ STUBS := $(OUT)/countertop-stubs/$(PREFIX)-api$(API)
 FLAGS := -O2 -Wall -Werror -I$(NATIVE) -DCOUNTERTOP_PREFIX='"$(PREFIX)"'
 SURFACE := $(NATIVE)/surface
 CAMERA := $(NATIVE)/camera
-CAMERA_LIBS := camera_client gui utils binder $(if $(filter 25,$(API)),stagefright)
-CAMERA_GPU_LIBS := $(if $(filter 27 28 29,$(API)),-lEGL -lGLESv2)
+CAMERA_LIBS := camera_client gui utils binder $(if $(filter 25,$(API)),stagefright ui)
 SURFACE_LIBS := gui utils binder ui
-CAMERA_SOURCES := $(CAMERA)/camera.c $(CAMERA)/turn.c $(CAMERA)/cam2.c $(if $(filter 25,$(API)),$(CAMERA)/still.c)
+CAMERA_SOURCES := $(CAMERA)/camera.c $(CAMERA)/turn.c $(CAMERA)/cam2.c $(if $(filter 25,$(API)),$(STUBS)/camera/intake.o,$(CAMERA)/intake_ndk.c)
 NDK_BIN := $(NDK)/toolchains/llvm/prebuilt/$(NDK_HOST)/bin
 NDK_CXX := $(NDK_BIN)/armv7a-linux-androideabi$(API)-clang++
 ASR_BIN ?= $(OUT)/$(PREFIX)-asr
@@ -54,8 +53,9 @@ camera: check-ndk
 		up=$$(echo $$lib | tr a-z A-Z); \
 		$(NDK_CC) -shared -DLIB$$up -Wl,-soname,lib$$lib.so -o $(STUBS)/camera/lib$$lib.so $(CAMERA)/stubs.c || exit 1; \
 	done
+	$(if $(filter 25,$(API)),$(NDK_CXX) $(FLAGS) -std=c++17 -fno-exceptions -fno-rtti -c $(CAMERA)/intake_android7.cpp -o $(STUBS)/camera/intake.o)
 	$(NDK_CC) $(FLAGS) -o $(CAMERA_BIN) $(CAMERA_SOURCES) \
-		-L$(STUBS)/camera $(addprefix -l,$(CAMERA_LIBS)) -lcamera2ndk -lmediandk -landroid $(CAMERA_GPU_LIBS) -llog -lm -Wl,--allow-shlib-undefined
+		-L$(STUBS)/camera $(addprefix -l,$(CAMERA_LIBS)) -lcamera2ndk -lmediandk -landroid -lEGL -lGLESv2 -llog -lm -Wl,--allow-shlib-undefined
 
 camshim: check-ndk
 	@mkdir -p $(dir $(CAMSHIM_BIN))
