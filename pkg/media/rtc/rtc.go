@@ -10,8 +10,10 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/pion/dtls/v3"
 	"github.com/pion/ice/v4"
 	"github.com/pion/interceptor"
+	"github.com/pion/interceptor/pkg/nack"
 	"github.com/pion/opus"
 	"github.com/pion/rtcp"
 	"github.com/pion/rtp/codecs"
@@ -35,6 +37,7 @@ const (
 	h264Type          = 102
 	videoClock        = 90000
 	videoLate         = 256
+	resendAsks        = 2
 	videoFrame        = 33 * time.Millisecond
 	keyEvery          = 500 * time.Millisecond
 )
@@ -154,7 +157,12 @@ func api() (*webrtc.API, error) {
 		return nil, err
 	}
 	reg := &interceptor.Registry{}
-	if err := webrtc.RegisterDefaultInterceptors(m, reg); err != nil {
+	if err := webrtc.RegisterDefaultInterceptorsWithOptions(m, reg,
+		webrtc.WithNackGeneratorOptions(
+			nack.GeneratorSize(videoLate),
+			nack.GeneratorMaxNacksPerPacket(resendAsks),
+		),
+	); err != nil {
 		return nil, err
 	}
 	return webrtc.NewAPI(
@@ -166,6 +174,11 @@ func api() (*webrtc.API, error) {
 
 func settings() webrtc.SettingEngine {
 	se := webrtc.SettingEngine{}
+	se.SetSRTPProtectionProfiles(
+		dtls.SRTP_AES128_CM_HMAC_SHA1_80,
+		dtls.SRTP_AEAD_AES_128_GCM,
+		dtls.SRTP_AEAD_AES_256_GCM,
+	)
 	se.SetICEMulticastDNSMode(ice.MulticastDNSModeDisabled)
 	se.SetNetworkTypes([]webrtc.NetworkType{webrtc.NetworkTypeUDP4})
 	se.SetICETimeouts(disconnectedAfter, failedAfter, keepalive)

@@ -5,7 +5,6 @@ package hci
 import (
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"sync"
 	"sync/atomic"
@@ -135,14 +134,29 @@ func (p *Port) control(f func(fd int) error) error {
 	return ferr
 }
 
-// /dev/stpbt returns zero bytes instead of EAGAIN, which os.File reports as EOF.
+// The mt76xx /dev/stpbt returns zero bytes instead of EAGAIN, which os.File reports as EOF.
 func (p *Port) readSome(buf []byte) (int, error) {
-	n, err := p.f.Read(buf)
-	if !p.tty && n == 0 && errors.Is(err, io.EOF) {
-		time.Sleep(time.Millisecond)
-		return 0, unix.EAGAIN
+	if p.tty {
+		return p.f.Read(buf)
 	}
-	return n, err
+	conn, err := p.f.SyscallConn()
+	if err != nil {
+		return 0, err
+	}
+	var n int
+	var rerr error
+	if err := conn.Read(func(fd uintptr) bool {
+		for {
+			n, rerr = unix.Read(int(fd), buf)
+			if !errors.Is(rerr, unix.EINTR) {
+				break
+			}
+		}
+		return n > 0 || rerr != nil && !errors.Is(rerr, unix.EAGAIN)
+	}); err != nil {
+		return 0, err
+	}
+	return max(n, 0), rerr
 }
 
 func (p *Port) Write(b []byte) (int, error) {
